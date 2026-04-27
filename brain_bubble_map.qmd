@@ -1,0 +1,437 @@
+---
+title: "PS6 Dopaminergic Cells — Brain Bubble Map"
+format:
+  html:
+    embed-resources: true
+    fig-width: 13
+    fig-height: 7
+execute:
+  warning: false
+  message: false
+---
+
+## Setup
+
+```{r setup}
+library(tidyverse)
+library(ggforce)
+library(packcircles)
+library(readxl)
+
+devtools::install_local(
+  "/Users/camilorodriguezlopez/Quarto_projects/pTRAPPING",
+  force = TRUE
+)
+library(pTRAPPING)
+```
+
+## Data
+
+```{r data}
+ps6_data <- read_xlsx(
+  "ps6_data.xlsx"
+)
+```
+
+## Compute bubble geometry
+
+```{r compute}
+circleFun <- function(
+  center = c(0, 0),
+  diameter = 1,
+  npoints = 100,
+  start = 0,
+  end = 2
+) {
+  tt <- seq(start * pi, end * pi, length.out = npoints)
+  tibble(
+    x = center[1] + diameter / 2 * cos(tt),
+    y = center[2] + diameter / 2 * sin(tt)
+  )
+}
+
+# Mean area-corrected cell density per region per group
+region_means <- ps6_data |>
+  pivot_longer(BST:VP_DP, names_to = "region", values_to = "value") |>
+  group_by(region, group) |>
+  summarise(mean_val = mean(value, na.rm = TRUE), .groups = "drop") |>
+  pivot_wider(names_from = group, values_from = mean_val)
+
+# Scale radii; enforce a minimum so tiny regions stay visible
+MAX_R <- 55
+MIN_R <- 8
+scale_factor <- MAX_R / max(c(region_means$beg, region_means$non), na.rm = TRUE)
+
+region_means <- region_means |>
+  mutate(
+    rad_beg = beg * scale_factor,
+    rad_non = non * scale_factor,
+    rad_total = pmax(pmax(rad_beg, rad_non), MIN_R)
+  )
+
+# Non-overlapping layout via progressive circle packing
+# PADDING adds extra whitespace between bubble edges
+PADDING <- 15
+layout <- circleProgressiveLayout(
+  region_means$rad_total + PADDING,
+  sizetype = "radius"
+)
+region_means <- region_means |>
+  mutate(x = layout$x, y = layout$y)
+
+# Build half-circle polygons
+# Left  half (start = 0.5, end = 1.5) = begging     (green)
+# Right half (start = 1.5, end = 2.5) = non-begging  (yellow)
+half_beg <- tibble()
+half_non <- tibble()
+
+for (i in seq_len(nrow(region_means))) {
+  half_beg <- bind_rows(
+    half_beg,
+    bind_cols(
+      region = rep(region_means$region[i], 100),
+      circleFun(
+        c(region_means$x[i], region_means$y[i]),
+        region_means$rad_beg[i] * 2,
+        start = 0.5,
+        end = 1.5
+      )
+    )
+  )
+  half_non <- bind_rows(
+    half_non,
+    bind_cols(
+      region = rep(region_means$region[i], 100),
+      circleFun(
+        c(region_means$x[i], region_means$y[i]),
+        region_means$rad_non[i] * 2,
+        start = 1.5,
+        end = 2.5
+      )
+    )
+  )
+}
+
+# Combine for a single fill-mapped layer (drives the ggplot legend)
+half_combined <- bind_rows(
+  half_beg |> mutate(group_label = "Begging"),
+  half_non |> mutate(group_label = "Non-begging")
+)
+
+# ── Size legend: reference circles showing the cell-density scale ──────────
+leg_vals <- c(0, 0.5, 1, 1.5, 2, 2.5, 3)
+leg_rads <- leg_vals * scale_factor
+n_leg <- length(leg_vals)
+leg_x_mid <- mean(range(region_means$x))
+leg_spacing <- max(leg_rads) * 2 + 30
+# bottom baseline: far enough below the cluster that the tallest circle clears it
+leg_y_base <- min(region_means$y - region_means$rad_total) -
+  max(leg_rads) * 2 -
+  30
+
+size_legend <- tibble(
+  val = leg_vals,
+  rad = leg_rads,
+  x = leg_x_mid + (seq_len(n_leg) - (n_leg + 1) / 2) * leg_spacing,
+  y = leg_y_base + leg_rads # bottom-align all circles on the same baseline
+)
+```
+
+## Plot
+
+```{r plot}
+#| fig-cap: "Each bubble = one brain region. Left half (green) = begging tadpoles; right half (yellow) = non-begging. Radius ∝ mean area-corrected PS6 cell density."
+col_beg <- "#C4B500"
+col_non <- "#2A5D86"
+col_bg <- alpha("grey25", 0.25)
+bg_color <- "white"
+
+ggplot() +
+  ggforce::geom_circle(
+    data = region_means,
+    aes(x0 = x, y0 = y, r = rad_total),
+    fill = col_bg,
+    color = alpha("grey", 0.55),
+    linewidth = 0.3
+  ) +
+  geom_polygon(
+    data = half_combined,
+    aes(
+      x = x,
+      y = y,
+      group = interaction(region, group_label),
+      fill = group_label
+    ),
+    color = NA
+  ) +
+  geom_text(
+    data = region_means,
+    aes(x = x, y = y - rad_total - 5, label = region),
+    size = 3,
+    color = "black",
+    vjust = 1,
+    fontface = "bold"
+  ) +
+  # ── Size legend ──────────────────────────────────────────────────────────
+  ggforce::geom_circle(
+    data = size_legend,
+    aes(x0 = x, y0 = y, r = rad),
+    fill = alpha("grey60", 0.25),
+    color = alpha("grey40", 0.7),
+    linewidth = 0.4,
+    inherit.aes = FALSE
+  ) +
+  geom_text(
+    data = size_legend,
+    aes(x = x, y = y - rad - 4, label = val),
+    size = 2.8,
+    color = "grey30",
+    vjust = 1,
+    inherit.aes = FALSE
+  ) +
+  annotate(
+    "text",
+    x = leg_x_mid,
+    y = leg_y_base - max(leg_rads) - 18,
+    label = "PS6 cells / area",
+    size = 3,
+    color = "grey30",
+    hjust = 0.5,
+    fontface = "italic"
+  ) +
+  scale_fill_manual(
+    values = c("Begging" = col_beg, "Non-begging" = col_non),
+    name = NULL
+  ) +
+  coord_equal(expand = TRUE) +
+  theme_void() +
+  theme(
+    plot.background = element_rect(fill = bg_color, color = NA),
+    plot.margin = margin(20, 20, 20, 20),
+    legend.position = "bottom",
+    legend.text = element_text(color = "grey85", size = 11),
+    legend.key.size = unit(14, "pt"),
+    legend.spacing.x = unit(6, "pt")
+  )
+```
+
+# Figure 2B
+
+```{r}
+ps6_data |>
+  pivot_longer(BST:VP_DP, names_to = "region", values_to = "value") |>
+  filter(region %in% c("Ls", "TP", "Acc", "Str")) |>
+  ggplot(aes(x = region, y = value, fill = group)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.7) +
+  geom_dotplot(
+    binaxis = 'y',
+    stackdir = 'center',
+    position = position_dodge(0.75),
+    alpha = 0.5,
+    dotsize = 1
+  ) +
+  scale_fill_manual(values = c("beg" = col_beg, "non" = col_non), name = NULL) +
+  labs(x = "Brain Region", y = "PS6 cells / area") +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold")
+  )
+```
+
+# Figure 2C - correlation between PS6 cell density and begging behavior
+
+```{r}
+beg_beh <- read_xlsx("Beg_behav.xlsx")
+
+ps6_data |>
+  pivot_longer(BST:VP_DP, names_to = "region", values_to = "value") |>
+  filter(group == "beg" & region %in% c("Ls", "TP")) |>
+  rename(animal_ID = animal) |>
+  left_join(beg_beh, by = "animal_ID") |>
+  ggplot(aes(x = beg_time, y = value, color = region)) +
+  geom_point(size = 3, alpha = 0.7) +
+  scale_color_manual(
+    values = c("Ls" = "#C4B500", "TP" = "#2A5D86"),
+    name = "Region"
+  ) +
+  labs(x = "Total Begging Time (s)", y = "PS6 cells / area") +
+  theme_classic() +
+  theme(
+    legend.position = "top",
+    legend.text = element_text(color = "grey30", size = 10),
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold")
+  )
+```
+
+# Figure 2D - dual volcano plots
+```{r}
+ptrap_begging <- read.table(
+  "begging_brain_counts_raw_annotated.txt",
+  header = TRUE,
+  sep = "\t"
+)
+
+
+ptrap_begging_norm <- read.table(
+  "begging_brain_counts_annotated.txt",
+  header = TRUE,
+  sep = "\t"
+)
+
+ptrap_begging_noannot <- read.table(
+  "brain_trap_counts_matrix.txt",
+  header = TRUE,
+  sep = "\t"
+)
+
+
+ptrap_begging_noannot_jb <- read.table(
+  "rimibeg_brain_genecounts_matrix.txt",
+  header = TRUE,
+  sep = "\t"
+)
+
+ptrap_original <- read_xlsx(
+  "begging_brain_countdata.xlsx"
+)
+
+
+ptrap_beg <- ptrap_begging |>
+  filter(!if_all(where(is.numeric), ~ .x == 0)) |>
+  mutate(gene = make.unique(gene)) |>
+  column_to_rownames("gene") |>
+  round() |>
+  ptrap_de(
+    test_method = "paired.ttest",
+    norm.method = "mratios",
+    treatment_name = "Beg",
+    lfc_threshold = 0.6,
+    filter = TRUE,
+    prior.count = 0.1
+  )
+
+ptrap_beg$results |>
+  filter(str_detect(Gene, "^(DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)")) |>
+  arrange(PValue)
+
+ptrap_beg$results |>
+  ptrap_volcano(
+    fdr = FALSE,
+    point_alpha = 0.1,
+    lfc_threshold = 0.6,
+    treatment_col = "treatment",
+    genes.annot = c("DRD1C", "DRD2A", "DRD4", "DRD5", "TY3H", "DOPO")
+  )
+
+
+genenames <- read_csv("RiTad_GeneNames.csv") |>
+  select(GeneID, gene = `Gene Abbr`) |>
+  mutate(
+    GeneID = str_remove(GeneID, "_i\\d+$"),
+    gene = if_else(gene == "---NA---", NA_character_, gene),
+    gene = str_remove(gene, "_[A-Z0-9]+$")
+  ) |>
+  distinct(GeneID, .keep_all = TRUE)
+
+
+ptrap_begging_annot <- ptrap_original |>
+  rename(GeneID = gene) |>
+  left_join(genenames, by = "GeneID") |>
+  mutate(
+    gene = coalesce(gene, GeneID),
+    gene = make.unique(gene) # DRD1C, DRD1C.1, DRD1C.2, ...
+  ) |>
+  select(gene, everything(), -GeneID)
+
+
+ttest_beg <- ptrap_begging_annot |>
+  filter(!if_all(where(is.numeric), ~ .x == 0)) |>
+  mutate(gene = make.unique(gene)) |>
+  column_to_rownames("gene") |>
+  #round() |>
+  ptrap_de(
+    test_method = "paired.ttest",
+    norm.method = "none",
+    treatment_name = "Beg",
+    filter = FALSE,
+    lfc_threshold = 0.3,
+    prior.count = 0.1
+  )
+
+ttest_nobeg <- ptrap_begging_annot |>
+  filter(!if_all(where(is.numeric), ~ .x == 0)) |>
+  mutate(gene = make.unique(gene)) |>
+  column_to_rownames("gene") |>
+  #round() |>
+  ptrap_de(
+    test_method = "paired.ttest",
+    norm.method = "none",
+    treatment_name = "Non",
+    filter = FALSE,
+    lfc_threshold = 0.3,
+    prior.count = 0.1
+  )
+
+ttres <- ttest_beg$results |>
+  #print(n = 500) |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1|NOS1|DRD2A|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"
+  )) |>
+  arrange(PValue)
+
+ptrap_volcano(
+  ttest_beg$results,
+  fdr = FALSE,
+  point_alpha = 0.1,
+  lfc_threshold = 0.6,
+  treatment_col = "treatment",
+  genes.annot = c(
+    "DRD1C",
+    "DRD4",
+    "TY3H.1",
+    "TY3H.2",
+    "DOPO.1",
+    "DRD5",
+    "DRD2A",
+    "NOS1",
+    "FMR1"
+  )
+)
+
+
+ptrap_volcano2(
+  ttest_beg$results,
+  ttest_nobeg$results,
+  fdr = FALSE,
+  point_alpha = 0.1,
+  lfc_threshold = 0.3,
+  treatment_col = "treatment",
+  colors = c(
+    "DE in both" = "#D55E00",
+    "DE only Beg" = "#C4B500",
+    "DE only Non" = "#2A5D86"
+  ),
+  genes.annot = c(
+    "DRD1C",
+    "DRD4",
+    "TY3H.1",
+    "TY3H.2",
+    "DOPO.1",
+    "DRD5",
+    "DRD2A",
+    "NOS1",
+    "FMR1"
+  )
+)
+
+
+g <- "TRINITY_DN180547_c0_g1" # the unique DRD1C row
+# manual
+ptrap_original |> filter(gene == g)
+# pTRAPPING
+ttest_beg$results |> filter(str_starts(Gene, "DRD1C"))
+```
