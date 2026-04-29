@@ -17,12 +17,10 @@ library(tidyverse)
 library(ggforce)
 library(packcircles)
 library(readxl)
-
-devtools::install_local(
-  "/Users/camilorodriguezlopez/Quarto_projects/pTRAPPING",
-  force = TRUE
-)
 library(pTRAPPING)
+library(poisonfrogs)
+library(waffle)
+library(hrbrthemes)
 ```
 
 ## Data
@@ -245,26 +243,78 @@ ps6_data |>
 ```{r}
 beg_beh <- read_xlsx("Beg_behav.xlsx")
 
+
+
+
+#PCA on behaviors in begging trials
+
+pca_beg <- beg_beh |>
+  select(animal_ID, move_num:activity_beg_wig) |>
+  column_to_rownames("animal_ID") |>
+  prcomp(scale. = TRUE)
+
+beg_beh$PC1 <- pca_beg$x[, 1]
+
 ps6_data |>
-  pivot_longer(BST:VP_DP, names_to = "region", values_to = "value") |>
-  filter(group == "beg" & region %in% c("Ls", "TP")) |>
+  pivot_longer(BST:VP_DP, names_to = "region", values_to = "ps6_value") |>
+  #print(n = 20) |>
+  filter(group == "beg" & region %in% c("Acc", "Ls", "TP", "Str", "Mp")) |>
   rename(animal_ID = animal) |>
   left_join(beg_beh, by = "animal_ID") |>
-  ggplot(aes(x = beg_time, y = value, color = region)) +
+  pivot_longer(move_num:PC1, names_to = "behavior", values_to = "value") |>
+  ggplot(aes(x = value, y = ps6_value, color = region)) +
   geom_point(size = 3, alpha = 0.7) +
-  scale_color_manual(
-    values = c("Ls" = "#C4B500", "TP" = "#2A5D86"),
-    name = "Region"
-  ) +
   labs(x = "Total Begging Time (s)", y = "PS6 cells / area") +
+  scale_color_poison("Ramazonica") +
   theme_classic() +
   theme(
     legend.position = "top",
     legend.text = element_text(color = "grey30", size = 10),
     axis.text = element_text(color = "grey30", size = 10),
     axis.title = element_text(color = "grey30", size = 11, face = "bold")
+  ) +
+  facet_wrap(~behavior, scales = "free") +
+  geom_smooth(method = "lm", se = FALSE, linetype = "dashed") +
+  ggpubr::stat_cor(
+    method = "spearman",
+    label.x.npc = "left",
+    label.y.npc = "top",
+    size = 3
   )
+
+
+ps6_data |>
+  pivot_longer(BST:VP_DP, names_to = "region", values_to = "ps6_value") |>
+  #print(n = 20) |>
+  filter(group == "beg" & region %in% c("TP", "Str", "Mp")) |>
+  rename(animal_ID = animal) |>
+  left_join(beg_beh, by = "animal_ID") |>
+  #pivot_longer(move_num:activity_beg_wig, names_to = "behavior", values_to = "value") |>
+  ggplot(aes(x = activity_beg_wig, y = ps6_value, fill = region, shape = region)) +
+  geom_point(size = 5, alpha = 0.7) +
+  labs(x = "activity_beg_wig (s)", y = "PS6 cells / area") +
+  #scale_color_poison("Ramazonica") +
+  scale_shape_manual(values = c(21, 22, 24)) +
+  scale_fill_manual(values = c("black", "grey55", "gray86")) +
+  theme_classic() +
+  theme(
+    legend.position = "top",
+    legend.text = element_text(color = "black", size = 10),
+    axis.text = element_text(color = "black", size = 10),
+    axis.title = element_text(color = "black", size = 11, face = "bold")
+  ) +
+  #facet_wrap(~behavior, scales = "free") +
+  geom_smooth(aes(colour = region), method = "lm", se = FALSE, linetype = "dashed") +
+  ggpubr::stat_cor(
+    method = "spearman",
+    label.x.npc = "left",
+    label.y.npc = "top",
+    size = 3
+  ) +
+  scale_colour_manual(values = c("black", "grey55", "gray86")) 
+
 ```
+
 
 # Figure 2D - dual volcano plots
 ```{r}
@@ -434,4 +484,71 @@ g <- "TRINITY_DN180547_c0_g1" # the unique DRD1C row
 ptrap_original |> filter(gene == g)
 # pTRAPPING
 ttest_beg$results |> filter(str_starts(Gene, "DRD1C"))
+
+
+#DE
+
+
+## fold change in TH
+ttest_nobeg$fe |> 
+  filter(Gene %in% c("TY3H.1", "TY3H.2", "DOPO.1", "DOPO.2", "DRD1C",
+    "DRD4", "DRD5", "DRD2A", "NOS1", "FMR1"))
+
+
+
+
+
+```
+
+# Figure 2E - Waffleplot of percentage of tadpoles displaying begging across different pharmacological challenges
+
+
+```{r}
+
+pharm_behavior <- read_xlsx("Rimi_DApharm_Data_Final.xlsx", sheet = "Behavior Data")
+
+pharm_behavior_summary <- pharm_behavior |>
+  mutate(Begging = dplyr::if_else(`beg num` > 0, "Begging", "No_Begging")) |>
+  count(group, Begging) |>
+  tidyr::pivot_wider(names_from = Begging, values_from = n, values_fill = 0)
+
+pharm_behavior_summary
+
+n_tad_beg_pharm <- list(
+  waffle(parts = c(Begging = 6,  No_Begging = 6),  rows = 2),
+  waffle(parts = c(Begging = 10, No_Begging = 2),  rows = 2),
+  waffle(parts = c(Begging = 0,  No_Begging = 12), rows = 2),
+  waffle(parts = c(Begging = 5,  No_Begging = 7),  rows = 2),
+  waffle(parts = c(Begging = 0,  No_Begging = 12), rows = 2)
+)
+do.call(waffle::iron, n_tad_beg_pharm)
+
+```
+
+# Figure 2F - horizontal boxplots of begging time and total activity across different pharmacological challenges, all in gray scales with jittered points. Groups d2 and bro are the dame, should be called bro
+
+```{r}
+pharm_behavior |>
+  pivot_longer(cols = c(`beg time`, `total activity (s)`), names_to = "behavior", values_to = "value") |>
+  mutate(group = recode(group, "d2" = "bro")) |>
+  ggplot(aes(x = group, y = value, fill = group)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.7) +
+  geom_jitter(width = 0.2, alpha = 0.3, size = 3) +
+  coord_flip()  +
+  scale_fill_manual(values = c(
+    "veh" = "white",
+    "skf" = "white",
+    "sch" = "white",
+    "rac" = "white",
+    "bro" = "white"
+  ), name = NULL) +
+  labs(x = "Treatment Group", y = "Time (s)") +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold")
+  ) +
+  facet_wrap(~behavior, scales = "free_y", ncol = 3) +
+  scale_y_sqrt()
 ```
