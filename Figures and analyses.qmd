@@ -349,22 +349,22 @@ ptrap_original <- read_xlsx(
 )
 
 
-ptrap_beg <- ptrap_begging |>
+ptrap_beg <- ptrap_begging_annot |>
   filter(!if_all(where(is.numeric), ~ .x == 0)) |>
   mutate(gene = make.unique(gene)) |>
   column_to_rownames("gene") |>
   round() |>
   ptrap_de(
-    test_method = "paired.ttest",
-    norm.method = "mratios",
+    test_method = "deseq",
+    #norm.method = "mratios",
     treatment_name = "Beg",
     lfc_threshold = 0.6,
     filter = TRUE,
     prior.count = 0.1
   )
 
-ptrap_beg$results |>
-  filter(str_detect(Gene, "^(DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)")) |>
+ptrap_beg |>
+  filter(str_detect(Gene, "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)")) |>
   arrange(PValue)
 
 ptrap_beg$results |>
@@ -429,7 +429,7 @@ ttres <- ttest_beg$results |>
   #print(n = 500) |>
   filter(str_detect(
     Gene,
-    "^(FMR1|NOS1|DRD2A|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"
+    "^(FMR1B|FMR1A|FMR1|NOS1|DRD2A|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"
   )) |>
   arrange(PValue)
 
