@@ -226,7 +226,7 @@ ps6_data |>
     stackdir = 'center',
     position = position_dodge(0.75),
     alpha = 0.5,
-    dotsize = 1
+    dotsize = 1.5
   ) +
   scale_fill_manual(values = c("beg" = col_beg, "non" = col_non), name = NULL) +
   labs(x = "Brain Region", y = "PS6 cells / area") +
@@ -348,6 +348,10 @@ ptrap_original <- read_xlsx(
   "begging_brain_countdata.xlsx"
 )
 
+ptrap_original2 <- read.table(
+  "brain_trap_TPM_not_cross_norm.txt"
+) |> 
+  rownames_to_column("gene")
 
 ptrap_beg <- ptrap_begging_annot |>
   filter(!if_all(where(is.numeric), ~ .x == 0)) |>
@@ -376,6 +380,8 @@ ptrap_beg$results |>
     genes.annot = c("DRD1C", "DRD2A", "DRD4", "DRD5", "TY3H", "DOPO")
   )
 
+##############################################################################################################
+##############################################################################################################
 
 genenames <- read_csv("RiTad_GeneNames.csv") |>
   select(GeneID, gene = `Gene Abbr`) |>
@@ -396,9 +402,12 @@ ptrap_begging_annot <- ptrap_original |>
   ) |>
   select(gene, everything(), -GeneID)
 
+ptrap_begging_annot |> 
+  filter(if_any(where(is.numeric), ~ .x > 1)) |> 
+  filter(str_detect(gene, "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"))
 
 ttest_beg <- ptrap_begging_annot |>
-  filter(!if_all(where(is.numeric), ~ .x == 0)) |>
+  filter(if_any(where(is.numeric), ~ .x > 1)) |> 
   mutate(gene = make.unique(gene)) |>
   column_to_rownames("gene") |>
   #round() |>
@@ -407,12 +416,35 @@ ttest_beg <- ptrap_begging_annot |>
     norm.method = "none",
     treatment_name = "Beg",
     filter = FALSE,
-    lfc_threshold = 0.3,
     prior.count = 0.1
   )
 
+beg_results <- ttest_beg$results |> 
+  arrange(desc(logFC))
+
+
+ttest_beg$fe |>
+  #arrange(desc(log2_mean_FE)) |> 
+  #print(n = 1200) |>
+  filter(Gene %in% c("TY3H.1", "TY3H.2", "TY3H.7", "DOPO.1", "DOPO.2", "DRD1C",
+    "DRD4", "DRD5", "DRD2A", "NOS1", "FMR1B", "FMR1A", "FMR1", "FMR1B.1", "FMR1.1",
+    "FXR1B", "FXR1A", "FXR1.2", "FXR1.3", "FXR1.38"))
+
+ttest_beg$results |>
+#  arrange(desc(logFC)) |> 
+#  print(n = 1200) |> 
+  filter(Gene %in% c("TY3H.1", "TY3H.2", "TY3H.7", "DOPO.1", "DOPO.2", "DRD1C","DRD1",
+   "DRD4", "DRD5", "DRD2A", "NOS1", "FMR1B", "FMR1A", "FMR1", "FMR1B.1", "FMR1.1",
+    "FXR1B", "FXR1A", "FXR1.2", "FXR1.3", "FXR1.38", "SC6A3"))
+
+
+
+filter(!if_all(where(is.numeric), ~ .x == 0))
+
+
+
 ttest_nobeg <- ptrap_begging_annot |>
-  filter(!if_all(where(is.numeric), ~ .x == 0)) |>
+  filter(if_any(where(is.numeric), ~ .x > 1)) |>
   mutate(gene = make.unique(gene)) |>
   column_to_rownames("gene") |>
   #round() |>
@@ -421,9 +453,9 @@ ttest_nobeg <- ptrap_begging_annot |>
     norm.method = "none",
     treatment_name = "Non",
     filter = FALSE,
-    lfc_threshold = 0.3,
-    prior.count = 0.1
+    prior.count = 1
   )
+
 
 ttres <- ttest_beg$results |>
   #print(n = 500) |>
@@ -437,19 +469,23 @@ ptrap_volcano(
   ttest_beg$results,
   fdr = FALSE,
   point_alpha = 0.1,
-  lfc_threshold = 0.6,
+  lfc_threshold = 0,
   treatment_col = "treatment",
-  genes.annot = c(
-    "DRD1C",
-    "DRD4",
-    "TY3H.1",
-    "TY3H.2",
-    "DOPO.1",
-    "DRD5",
+  genes.annot = c("TY3H.1", "TY3H.2", "DOPO.1", "DRD1C",
+    "DRD4", "DRD5", "DRD2A", "NOS1", "FMR1B", "FMR1A", "FMR1")
+)
+
+ptrap_volcano(
+  ttest_beg$results,
+  fdr = FALSE,
+  point_alpha = 0.1,
+  lfc_threshold = 0,
+  treatment_col = "treatment",
+  genes.annot = c("DRD4",
     "DRD2A",
     "NOS1",
-    "FMR1"
-  )
+    "FXR1.38"),
+  interactive = TRUE
 )
 
 
@@ -457,15 +493,43 @@ ptrap_volcano2(
   ttest_beg$results,
   ttest_nobeg$results,
   fdr = FALSE,
-  point_alpha = 0.1,
+  point_alpha = 0.2,
+  lfc_threshold = 0,
+  treatment_col = "treatment",
+  colors = c(
+    "DE in both" = "#D55E00",
+    "DE only Beg" = "#C4B500",
+    "DE only Non" = "#2A5D86",
+    "Not DE" = "grey50"
+  ),
+  genes.annot = c(
+    "DRD4",
+    "DRD2A",
+    "NOS1",
+    "FXR1.38"
+  )
+)
+
+ptrap_volcano2(
+  ttest_nobeg$results,
+  ttest_beg$results,
+  fdr = FALSE,
+  point_alpha = 0.3,
   lfc_threshold = 0.3,
   treatment_col = "treatment",
   colors = c(
     "DE in both" = "#D55E00",
     "DE only Beg" = "#C4B500",
-    "DE only Non" = "#2A5D86"
+    "DE only Non" = "#2A5D86",
+    "Not DE" = "grey50"
   ),
-  genes.annot = c(
+  interactive = TRUE)
+
+
+g <- "TRINITY_DN180547_c0_g1" # the unique DRD1C row
+# manual
+ptrap_begging_annot |>
+  filter(!if_all(where(is.numeric), ~ .x == 0)) |> filter(gene %in% c(
     "DRD1C",
     "DRD4",
     "TY3H.1",
@@ -475,13 +539,9 @@ ptrap_volcano2(
     "DRD2A",
     "NOS1",
     "FMR1"
-  )
-)
+  ))
 
 
-g <- "TRINITY_DN180547_c0_g1" # the unique DRD1C row
-# manual
-ptrap_original |> filter(gene == g)
 # pTRAPPING
 ttest_beg$results |> filter(str_starts(Gene, "DRD1C"))
 
@@ -496,6 +556,27 @@ ttest_nobeg$fe |>
 
 
 
+
+utt_beg <- ptrap_begging_annot |>
+  filter(if_any(where(is.numeric), ~ .x > 1)) |> 
+  mutate(gene = make.unique(gene)) |>
+  column_to_rownames("gene") |>
+  #round() |>
+  ptrap_de(
+    test_method = "unpaired.ttest",
+    norm.method = "none",
+    treatment_name = "Beg",
+    filter = FALSE,
+    prior.count = 0.1,
+    return_long = FALSE
+  )
+
+utt_beg |>
+  arrange(desc(diff_FE)) |> 
+  filter(str_detect(Gene, "^(FMR1B|FMR1A|FMR1|NOS1|DRD2A|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)")) 
+
+
+utt_beg$long_data
 
 
 ```
