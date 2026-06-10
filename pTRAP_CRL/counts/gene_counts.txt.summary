@@ -1,0 +1,15 @@
+Status	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-B1-input_S1.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-B1-ip_S7.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-B2-input_S2.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-B2-ip_S8.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-B3-input_S3.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-B3-ip_S9.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-NB1-input_S4.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-NB1-ip_S10.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-NB2-input_S5.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-NB2-ip_S11.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-NB3-input_S6.sorted.bam	/oak/stanford/groups/loconnel/camilorl/RimiDopamine/alignment/bam/brain-NB3-ip_S12.sorted.bam
+Assigned	1694131	2074998	1320285	2085826	2331659	1961078	1716783	1596849	3335088	2057345	1833797	2156367
+Unassigned_Unmapped	1212912	1789828	911123	1803511	3037294	2050302	1636123	1730970	2318158	1411874	1715707	2203177
+Unassigned_Read_Type	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_Singleton	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_MappingQuality	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_Chimera	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_FragmentLength	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_Duplicate	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_MultiMapping	1327171	2467241	972662	1707709	3075537	1895508	1429676	1925991	2835848	1087087	1956609	3937472
+Unassigned_Secondary	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_NonSplit	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_NoFeatures	4158557	5414577	3150167	5557198	6804863	6022963	4866575	4694889	7557399	4739418	4640287	5928047
+Unassigned_Overlapping_Length	0	0	0	0	0	0	0	0	0	0	0	0
+Unassigned_Ambiguity	15087	16235	11385	19010	21586	18605	15964	13770	28942	18913	16259	19739

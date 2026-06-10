@@ -17,9 +17,10 @@ library(tidyverse)
 library(ggforce)
 library(packcircles)
 library(readxl)
+library(data.table)
 library(pTRAPPING)
 library(poisonfrogs)
-library(waffle)
+#library(waffle)
 library(hrbrthemes)
 ```
 
@@ -244,8 +245,6 @@ ps6_data |>
 beg_beh <- read_xlsx("Beg_behav.xlsx")
 
 
-
-
 #PCA on behaviors in begging trials
 
 pca_beg <- beg_beh |>
@@ -290,7 +289,12 @@ ps6_data |>
   rename(animal_ID = animal) |>
   left_join(beg_beh, by = "animal_ID") |>
   #pivot_longer(move_num:activity_beg_wig, names_to = "behavior", values_to = "value") |>
-  ggplot(aes(x = activity_beg_wig, y = ps6_value, fill = region, shape = region)) +
+  ggplot(aes(
+    x = activity_beg_wig,
+    y = ps6_value,
+    fill = region,
+    shape = region
+  )) +
   geom_point(size = 5, alpha = 0.7) +
   labs(x = "activity_beg_wig (s)", y = "PS6 cells / area") +
   #scale_color_poison("Ramazonica") +
@@ -304,85 +308,31 @@ ps6_data |>
     axis.title = element_text(color = "black", size = 11, face = "bold")
   ) +
   #facet_wrap(~behavior, scales = "free") +
-  geom_smooth(aes(colour = region), method = "lm", se = FALSE, linetype = "dashed") +
+  geom_smooth(
+    aes(colour = region),
+    method = "lm",
+    se = FALSE,
+    linetype = "dashed"
+  ) +
   ggpubr::stat_cor(
     method = "spearman",
     label.x.npc = "left",
     label.y.npc = "top",
     size = 3
   ) +
-  scale_colour_manual(values = c("black", "grey55", "gray86")) 
-
+  scale_colour_manual(values = c("black", "grey55", "gray86"))
 ```
 
 
-# Figure 2D - dual volcano plots
+# Figure 2D - pTRAP
 ```{r}
-ptrap_begging <- read.table(
-  "begging_brain_counts_raw_annotated.txt",
-  header = TRUE,
-  sep = "\t"
-)
-
-
-ptrap_begging_norm <- read.table(
-  "begging_brain_counts_annotated.txt",
-  header = TRUE,
-  sep = "\t"
-)
-
-ptrap_begging_noannot <- read.table(
-  "brain_trap_counts_matrix.txt",
-  header = TRUE,
-  sep = "\t"
-)
-
-
-ptrap_begging_noannot_jb <- read.table(
-  "rimibeg_brain_genecounts_matrix.txt",
-  header = TRUE,
-  sep = "\t"
-)
+####### Using Julie's RPKM-normalized counts matrix from transcriptome alignment #########
 
 ptrap_original <- read_xlsx(
   "begging_brain_countdata.xlsx"
 )
 
-ptrap_original2 <- read.table(
-  "brain_trap_TPM_not_cross_norm.txt"
-) |> 
-  rownames_to_column("gene")
-
-ptrap_beg <- ptrap_begging_annot |>
-  filter(!if_all(where(is.numeric), ~ .x == 0)) |>
-  mutate(gene = make.unique(gene)) |>
-  column_to_rownames("gene") |>
-  round() |>
-  ptrap_de(
-    test_method = "deseq",
-    #norm.method = "mratios",
-    treatment_name = "Beg",
-    lfc_threshold = 0.6,
-    filter = TRUE,
-    prior.count = 0.1
-  )
-
-ptrap_beg |>
-  filter(str_detect(Gene, "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)")) |>
-  arrange(PValue)
-
-ptrap_beg$results |>
-  ptrap_volcano(
-    fdr = FALSE,
-    point_alpha = 0.1,
-    lfc_threshold = 0.6,
-    treatment_col = "treatment",
-    genes.annot = c("DRD1C", "DRD2A", "DRD4", "DRD5", "TY3H", "DOPO")
-  )
-
-##############################################################################################################
-##############################################################################################################
-
+# get gene names for annotation
 genenames <- read_csv("RiTad_GeneNames.csv") |>
   select(GeneID, gene = `Gene Abbr`) |>
   mutate(
@@ -392,7 +342,7 @@ genenames <- read_csv("RiTad_GeneNames.csv") |>
   ) |>
   distinct(GeneID, .keep_all = TRUE)
 
-
+# Annotated pTRAP counts matrix
 ptrap_begging_annot <- ptrap_original |>
   rename(GeneID = gene) |>
   left_join(genenames, by = "GeneID") |>
@@ -402,15 +352,11 @@ ptrap_begging_annot <- ptrap_original |>
   ) |>
   select(gene, everything(), -GeneID)
 
-ptrap_begging_annot |> 
-  filter(if_any(where(is.numeric), ~ .x > 1)) |> 
-  filter(str_detect(gene, "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"))
+# Using pTRAPPING to perform DE analysis on RPKM-normalized counts, with a paired t-test.
 
-ttest_beg <- ptrap_begging_annot |>
-  filter(if_any(where(is.numeric), ~ .x > 1)) |> 
-  mutate(gene = make.unique(gene)) |>
+ttest_beg_julie <- ptrap_begging_annot |>
   column_to_rownames("gene") |>
-  #round() |>
+  filter(if_any(where(is.numeric), ~ .x > 1)) |>
   ptrap_de(
     test_method = "paired.ttest",
     norm.method = "none",
@@ -419,51 +365,243 @@ ttest_beg <- ptrap_begging_annot |>
     prior.count = 0.1
   )
 
-beg_results <- ttest_beg$results |> 
-  arrange(desc(logFC))
+
+# Checking DE results for dopamine-related genes and FMR1
+ttest_beg_julie$results |>
+  filter(str_detect(Gene, "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)")) # only DRD1C is significant at p < 0.05
 
 
-ttest_beg$fe |>
-  #arrange(desc(log2_mean_FE)) |> 
-  #print(n = 1200) |>
-  filter(Gene %in% c("TY3H.1", "TY3H.2", "TY3H.7", "DOPO.1", "DOPO.2", "DRD1C",
-    "DRD4", "DRD5", "DRD2A", "NOS1", "FMR1B", "FMR1A", "FMR1", "FMR1B.1", "FMR1.1",
-    "FXR1B", "FXR1A", "FXR1.2", "FXR1.3", "FXR1.38"))
-
-ttest_beg$results |>
-#  arrange(desc(logFC)) |> 
-#  print(n = 1200) |> 
-  filter(Gene %in% c("TY3H.1", "TY3H.2", "TY3H.7", "DOPO.1", "DOPO.2", "DRD1C","DRD1",
-   "DRD4", "DRD5", "DRD2A", "NOS1", "FMR1B", "FMR1A", "FMR1", "FMR1B.1", "FMR1.1",
-    "FXR1B", "FXR1A", "FXR1.2", "FXR1.3", "FXR1.38", "SC6A3"))
-
-
-
-filter(!if_all(where(is.numeric), ~ .x == 0))
-
-
-
-ttest_nobeg <- ptrap_begging_annot |>
-  filter(if_any(where(is.numeric), ~ .x > 1)) |>
-  mutate(gene = make.unique(gene)) |>
-  column_to_rownames("gene") |>
-  #round() |>
-  ptrap_de(
-    test_method = "paired.ttest",
-    norm.method = "none",
-    treatment_name = "Non",
-    filter = FALSE,
-    prior.count = 1
+# plotting volcano plot for Julie's t-test results, with dopamine-related genes and FMR1 annotated
+ttest_beg_julie$results |>
+  ptrap_volcano(
+    fdr = FALSE,
+    point_alpha = 0.1,
+    lfc_threshold = 0.3,
+    treatment_col = "treatment",
+    genes.annot = c(
+      "DRD1C",
+      "DRD4",
+      "DRD5",
+      "DOPO.5",
+      "DOPO.4",
+      "TY3H.2",
+      "TY3H.1",
+      "FMR1",
+      "FMR1A",
+      "FMR1B"
+    )
   )
 
 
-ttres <- ttest_beg$results |>
-  #print(n = 500) |>
+###### Using counts matrix generated from genome alignment (Stuckert et al. 2023) ########
+
+ptrap_begging_cr <- fread(
+  "pTRAP_CRL/gene_counts_stuckert_annotated.txt",
+  header = TRUE,
+  sep = "\t"
+)
+
+# Check raw counts of dopamine-related genes and FMR1
+ptrap_begging_cr |>
+  filter(str_detect(Geneid, "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"))
+
+# Separate counts matrix and gene lengths for normalization
+counts.mat <- ptrap_begging_cr |>
+  filter(!if_all(dplyr::all_of(sample_cols), ~ .x == 0)) |>
+  select(-description, -Length) |>
+  column_to_rownames("Geneid")
+
+gene.length <- ptrap_begging_cr |>
+  filter(!if_all(dplyr::all_of(sample_cols), ~ .x == 0)) |>
+  select(Geneid, Length) |>
+  column_to_rownames("Geneid") |>
+  pull(Length)
+
+# Function to normalize raw counts to RPKM
+counts_to_rpkm <- function(counts, gene_lengths_bp) {
+  per_million <- colSums(counts) / 1e6
+  rpm <- sweep(counts, 2, per_million, "/")
+  rpkm <- sweep(rpm, 1, gene_lengths_bp / 1e3, "/")
+  rpkm
+}
+
+# Normalized counts to RPKM
+rpkm.mat <- counts_to_rpkm(counts.mat, gene.length)
+
+# Check RPKM values of dopamine-related genes and FMR1
+rpkm.mat |>
+  rownames_to_column("gene_label") |>
+  filter(str_detect(
+    gene_label,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
+  ))
+
+# paired t-test between IP and input for the begging condition
+ttest_beg_rpkm <- rpkm.mat |>
+  ptrap_de(
+    test_method = "paired.ttest",
+    norm.method = "none",
+    treatment_name = "B",
+    #prior.count = 0.1,
+    filter = FALSE
+  ) |>
+  pluck("results") |>
+  arrange(desc(logFC)) #|>
+#print(n = 1000)
+
+ttest_beg_rpkm |>
   filter(str_detect(
     Gene,
-    "^(FMR1B|FMR1A|FMR1|NOS1|DRD2A|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
+  ))
+
+
+# Get FE values for beg condition
+FE_Beg <- ttest_beg_rpkm |>
+  pluck("fe") |>
+  select(-log2_mean_FE) |>
+  mutate(FE1_Beg = log(FE_1), FE2_Beg = log(FE_2), FE3_Beg = log(FE_3)) |>
+  #filter(str_detect(
+  #  Gene,
+  #  "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
+  #)) |>
+  select(Gene, FE1_Beg, FE2_Beg, FE3_Beg)
+
+# paired t-test between IP and input for the non-begging condition
+ttest_nobeg_rpkm <- rpkm.mat |>
+  ptrap_de(
+    test_method = "paired.ttest",
+    norm.method = "none",
+    treatment_name = "NB",
+    filter = FALSE
+  )
+
+# Get FE values for non-begging condition
+FE_NB <- ttest_nobeg_rpkm |>
+  pluck("fe") |>
+  select(-log2_mean_FE) |>
+  mutate(FE1_NB = log(FE_1), FE2_NB = log(FE_2), FE3_NB = log(FE_3)) |>
+  #filter(str_detect(
+  #  Gene,
+  #  "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
+  #)) |>
+  select(Gene, FE1_NB, FE2_NB, FE3_NB)
+
+
+# Join FE values for both groups
+FE_all <- FE_Beg |>
+  inner_join(FE_NB, by = "Gene")
+
+# Filter to genes of interest first
+genes_of_interest <- c("FMR1", "DRD1", "DRD5", "DRD4", "TH", "DBH")
+
+FE_all_filt <- FE_all |>
+  filter(str_detect(
+    Gene,
+    paste0("^(", paste(genes_of_interest, collapse = "|"), ")(\\.| |$)")
+  ))
+
+# Then re-run on the small table
+real_t <- apply(FE_all_filt[, -1], 1, function(row) {
+  t.test(row[1:3], row[4:6])$statistic
+})
+
+set.seed(42)
+perm_t <- replicate(n_perms, {
+  apply(FE_all_filt[, -1], 1, function(row) {
+    perm <- sample(c(rep("B", 3), rep("NB", 3)))
+    t.test(row[perm == "B"], row[perm == "NB"])$statistic
+  })
+})
+# perm_t is genes × 250
+
+# Extreme 1% cutoffs (two-tailed, so 0.5% each tail)
+lower <- apply(perm_t, 1, quantile, probs = 0.005)
+upper <- apply(perm_t, 1, quantile, probs = 0.995)
+
+# Results
+perm_results <- FE_all_filt |>
+  mutate(
+    real_t = real_t,
+    lower_1pct = lower,
+    upper_1pct = upper,
+    significant = (real_t < lower) | (real_t > upper)
+  )
+
+perm_results |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
   )) |>
-  arrange(PValue)
+  select(Gene, significant)
+
+# Check DE results for dopamine-related genes and FMR1
+ttest_beg_rpkm$results |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
+  ))
+
+
+# Perform paired t-test DE analysis on raw counts using pTRAPPING, with RPKM normalization and gene length correction
+ttest_beg <- counts.mat |>
+  ptrap_de(
+    test_method = "paired.ttest",
+    norm.method = "RPKM",
+    gene.length = setNames(
+      gene.length,
+      rownames(counts.mat)
+    ),
+    treatment_name = "B",
+    filter = FALSE
+  )
+
+ttest_beg$fe |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
+  ))
+
+
+uttest_beg <- rpkm.mat |>
+  ptrap_de(
+    test_method = "unpaired.ttest",
+    norm.method = "none",
+    #shrink.lfc = TRUE,
+    treatment_name = "B",
+    filter = FALSE
+  )
+
+uttest_beg |>
+  # arrange(desc(logFC)) |>
+  # head() |>
+  # print(n = 7000) |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
+  ))
+
+
+counts.mat |>
+  filter(str_detect(
+    rownames(counts.mat),
+    "^(LOC138645118)(\\.|$)"
+  ))
+
+
+beg_LRT <- counts.mat |>
+  #  arrange(desc(logFC)) |>
+  #  print(n = 1200) |>
+  ptrap_de(
+    test_method = "LRT",
+    norm.method = "none",
+    treatment_name = "B",
+    filter = TRUE
+  ) |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
+  ))
 
 ptrap_volcano(
   ttest_beg$results,
@@ -471,8 +609,19 @@ ptrap_volcano(
   point_alpha = 0.1,
   lfc_threshold = 0,
   treatment_col = "treatment",
-  genes.annot = c("TY3H.1", "TY3H.2", "DOPO.1", "DRD1C",
-    "DRD4", "DRD5", "DRD2A", "NOS1", "FMR1B", "FMR1A", "FMR1")
+  genes.annot = c(
+    "TY3H.1",
+    "TY3H.2",
+    "DOPO.1",
+    "DRD1C",
+    "DRD4",
+    "DRD5",
+    "DRD2A",
+    "NOS1",
+    "FMR1B",
+    "FMR1A",
+    "FMR1"
+  )
 )
 
 ptrap_volcano(
@@ -481,10 +630,6 @@ ptrap_volcano(
   point_alpha = 0.1,
   lfc_threshold = 0,
   treatment_col = "treatment",
-  genes.annot = c("DRD4",
-    "DRD2A",
-    "NOS1",
-    "FXR1.38"),
   interactive = TRUE
 )
 
@@ -523,23 +668,28 @@ ptrap_volcano2(
     "DE only Non" = "#2A5D86",
     "Not DE" = "grey50"
   ),
-  interactive = TRUE)
+  interactive = TRUE
+)
 
 
 g <- "TRINITY_DN180547_c0_g1" # the unique DRD1C row
 # manual
 ptrap_begging_annot |>
-  filter(!if_all(where(is.numeric), ~ .x == 0)) |> filter(gene %in% c(
-    "DRD1C",
-    "DRD4",
-    "TY3H.1",
-    "TY3H.2",
-    "DOPO.1",
-    "DRD5",
-    "DRD2A",
-    "NOS1",
-    "FMR1"
-  ))
+  filter(!if_all(where(is.numeric), ~ .x == 0)) |>
+  filter(
+    gene %in%
+      c(
+        "DRD1C",
+        "DRD4",
+        "TY3H.1",
+        "TY3H.2",
+        "DOPO.1",
+        "DRD5",
+        "DRD2A",
+        "NOS1",
+        "FMR1"
+      )
+  )
 
 
 # pTRAPPING
@@ -548,17 +698,27 @@ ttest_beg$results |> filter(str_starts(Gene, "DRD1C"))
 
 #DE
 
-
 ## fold change in TH
-ttest_nobeg$fe |> 
-  filter(Gene %in% c("TY3H.1", "TY3H.2", "DOPO.1", "DOPO.2", "DRD1C",
-    "DRD4", "DRD5", "DRD2A", "NOS1", "FMR1"))
-
-
+ttest_nobeg$fe |>
+  filter(
+    Gene %in%
+      c(
+        "TY3H.1",
+        "TY3H.2",
+        "DOPO.1",
+        "DOPO.2",
+        "DRD1C",
+        "DRD4",
+        "DRD5",
+        "DRD2A",
+        "NOS1",
+        "FMR1"
+      )
+  )
 
 
 utt_beg <- ptrap_begging_annot |>
-  filter(if_any(where(is.numeric), ~ .x > 1)) |> 
+  filter(if_any(where(is.numeric), ~ .x > 1)) |>
   mutate(gene = make.unique(gene)) |>
   column_to_rownames("gene") |>
   #round() |>
@@ -572,21 +732,24 @@ utt_beg <- ptrap_begging_annot |>
   )
 
 utt_beg |>
-  arrange(desc(diff_FE)) |> 
-  filter(str_detect(Gene, "^(FMR1B|FMR1A|FMR1|NOS1|DRD2A|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)")) 
+  arrange(desc(diff_FE)) |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1B|FMR1A|FMR1|NOS1|DRD2A|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"
+  ))
 
 
 utt_beg$long_data
-
-
 ```
 
 # Figure 2E - Waffleplot of percentage of tadpoles displaying begging across different pharmacological challenges
 
 
 ```{r}
-
-pharm_behavior <- read_xlsx("Rimi_DApharm_Data_Final.xlsx", sheet = "Behavior Data")
+pharm_behavior <- read_xlsx(
+  "Rimi_DApharm_Data_Final.xlsx",
+  sheet = "Behavior Data"
+)
 
 pharm_behavior_summary <- pharm_behavior |>
   mutate(Begging = dplyr::if_else(`beg num` > 0, "Begging", "No_Begging")) |>
@@ -596,33 +759,39 @@ pharm_behavior_summary <- pharm_behavior |>
 pharm_behavior_summary
 
 n_tad_beg_pharm <- list(
-  waffle(parts = c(Begging = 6,  No_Begging = 6),  rows = 2),
-  waffle(parts = c(Begging = 10, No_Begging = 2),  rows = 2),
-  waffle(parts = c(Begging = 0,  No_Begging = 12), rows = 2),
-  waffle(parts = c(Begging = 5,  No_Begging = 7),  rows = 2),
-  waffle(parts = c(Begging = 0,  No_Begging = 12), rows = 2)
+  waffle(parts = c(Begging = 6, No_Begging = 6), rows = 2),
+  waffle(parts = c(Begging = 10, No_Begging = 2), rows = 2),
+  waffle(parts = c(Begging = 0, No_Begging = 12), rows = 2),
+  waffle(parts = c(Begging = 5, No_Begging = 7), rows = 2),
+  waffle(parts = c(Begging = 0, No_Begging = 12), rows = 2)
 )
 do.call(waffle::iron, n_tad_beg_pharm)
-
 ```
 
 # Figure 2F - horizontal boxplots of begging time and total activity across different pharmacological challenges, all in gray scales with jittered points. Groups d2 and bro are the dame, should be called bro
 
 ```{r}
 pharm_behavior |>
-  pivot_longer(cols = c(`beg time`, `total activity (s)`), names_to = "behavior", values_to = "value") |>
+  pivot_longer(
+    cols = c(`beg time`, `total activity (s)`),
+    names_to = "behavior",
+    values_to = "value"
+  ) |>
   mutate(group = recode(group, "d2" = "bro")) |>
   ggplot(aes(x = group, y = value, fill = group)) +
   geom_boxplot(outlier.shape = NA, alpha = 0.7) +
   geom_jitter(width = 0.2, alpha = 0.3, size = 3) +
-  coord_flip()  +
-  scale_fill_manual(values = c(
-    "veh" = "white",
-    "skf" = "white",
-    "sch" = "white",
-    "rac" = "white",
-    "bro" = "white"
-  ), name = NULL) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "veh" = "white",
+      "skf" = "white",
+      "sch" = "white",
+      "rac" = "white",
+      "bro" = "white"
+    ),
+    name = NULL
+  ) +
   labs(x = "Treatment Group", y = "Time (s)") +
   theme_classic() +
   theme(
@@ -632,4 +801,47 @@ pharm_behavior |>
   ) +
   facet_wrap(~behavior, scales = "free_y", ncol = 3) +
   scale_y_sqrt()
+
+
+library(tidyverse)
+
+# Data
+data <- data.frame(
+  individual = paste0("Mister ", 1:60),
+  group = rep(c("A", "B", "C", "D"), c(10, 30, 14, 6)),
+  value = sample(10:100, 60, replace = TRUE)
+) |>
+  bind_rows(data.frame(
+    individual = NA,
+    group = rep(c("A", "B", "C", "D"), each = 4),
+    value = NA
+  )) |>
+  arrange(group) |>
+  mutate(
+    id = row_number(),
+    angle = 90 - 360 * (id - 0.5) / n(),
+    hjust = if_else(angle < -90, 1, 0),
+    angle = if_else(angle < -90, angle + 180, angle)
+  )
+
+# Plot
+ggplot(data, aes(x = factor(id), y = value, fill = group)) +
+  geom_bar(stat = "identity", alpha = 0.5) +
+  geom_text(
+    aes(y = value + 10, label = individual, hjust = hjust, angle = angle),
+    color = "black",
+    fontface = "bold",
+    alpha = 0.6,
+    size = 2.5
+  ) +
+  ylim(-100, 120) +
+  coord_polar() +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text = element_blank(),
+    axis.title = element_blank(),
+    panel.grid = element_blank(),
+    plot.margin = unit(rep(-1, 4), "cm")
+  )
 ```

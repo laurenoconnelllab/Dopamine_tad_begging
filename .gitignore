@@ -1,0 +1,9 @@
+# Large genome reference files
+pTRAP_CRL/stuckert_assembly/GCF_032444005.1_aRanImi1.pri_genomic.fna
+pTRAP_CRL/stuckert_assembly/genomic.gff
+
+# Excel temporary files
+~$*.xlsx
+
+# macOS
+.DS_Store
