@@ -10,9 +10,8 @@ execute:
   message: false
 ---
 
-## Setup
-
-```{r setup}
+# Packages
+```{r packages}
 library(tidyverse)
 library(ggforce)
 library(packcircles)
@@ -20,21 +19,149 @@ library(readxl)
 library(data.table)
 library(pTRAPPING)
 library(poisonfrogs)
-#library(waffle)
 library(hrbrthemes)
 ```
 
-## Data
+# Figure 1B - Sensory modalities and percentage of begging and non-begging tadpoles
 
-```{r data}
+```{r}
+sen_modal <- read_xlsx("Fig1_Sensory_beg.xlsx")
+
+sen_modal %>%
+  group_by(Stim, Trial.Type) %>%
+  summarise(
+    prop_positive = mean(`Beg Num` > 0, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  # Add Female stimulus 100%
+  bind_rows(
+    tibble(
+      Stim = "Base",
+      Trial.Type = "Female",
+      prop_positive = 1
+    )
+  ) |>
+  # Add spacing rows between Stim groups
+  bind_rows(
+    expand_grid(
+      Stim = unique(sen_modal$Stim),
+      Trial.Type = NA_character_,
+      prop_positive = NA_real_
+    ) |>
+      slice(1:4)
+  ) |>
+  arrange(Stim, Trial.Type) |>
+  mutate(
+    id = row_number(),
+    angle = 90 - 360 * (id - 0.5) / n(),
+    hjust = if_else(angle < -90, 1, 0),
+    angle = if_else(angle < -90, angle + 180, angle)
+  ) |>
+  # Create long format
+  mutate(prop_negative = 1 - prop_positive) |>
+  pivot_longer(
+    cols = c(prop_positive, prop_negative),
+    names_to = "type",
+    values_to = "value"
+  ) |>
+  # REVERSE the factor levels: negative first (bottom), positive last (top/inner)
+  mutate(type = factor(type, levels = c("prop_negative", "prop_positive"))) |>
+  ggplot(aes(x = factor(id), y = value, fill = type)) +
+  geom_hline(
+    yintercept = c(0.25, 0.5, 0.75, 1.0),
+    color = "grey",
+    linewidth = 0.3,
+    linetype = "solid"
+  ) +
+  geom_bar(stat = "identity", alpha = 0.7) +
+  geom_text(
+    aes(y = 1.08, label = Trial.Type, hjust = hjust, angle = angle),
+    color = "black",
+    fontface = "bold",
+    alpha = 0.6,
+    size = 2.5,
+    data = . %>% filter(!is.na(Trial.Type) & type == "prop_positive")
+  ) +
+  scale_fill_manual(
+    values = c(prop_positive = "#C4B500", prop_negative = "#2A5D86")
+  ) +
+  ylim(-1.2, 1.2) +
+  coord_polar() +
+  theme_minimal() +
+  theme(
+    legend.position = "none",
+    axis.text = element_blank(),
+    axis.title = element_blank(),
+    panel.grid = element_blank(),
+    plot.margin = unit(rep(-1, 4), "cm"),
+    plot.background = element_rect(fill = "white", color = NA)
+  )
+```
+
+# Figure 1C - Boxplot of begging time across multisensory modalities
+
+```{r}
+sen_modal |>
+  filter(Stim == "Multi") |>
+  ggplot(aes(x = Trt, y = `Beg Time`, fill = Trt, color = Trt)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.7) +
+  geom_jitter(
+    aes(color = Trt, fill = Trt),
+    width = 0.1,
+    alpha = 0.5,
+    size = 4.5,
+    pch = 21
+  ) +
+  scale_y_sqrt() +
+  scale_color_manual(
+    values = c("Mixed" = "black", "Control" = "black", "Fem" = "black")
+  ) +
+  scale_fill_manual(
+    values = c("Mixed" = "black", "Control" = "white", "Fem" = "grey")
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none"
+  )
+```
+
+# Figure 1D - Sensory ablations plot
+```{r}
+ablat <- read_xlsx("Fig1_Sens_ablations.xlsx")
+
+ablat |>
+  filter_out(stim == "base") |>
+  group_by(`animal ID`, stim, group) |>
+  summarise(
+    `beg time_sec` = mean(`beg time_sec`, na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  ggplot(aes(
+    x = interaction(stim, group),
+    y = `beg time_sec`,
+    fill = stim
+  )) +
+  geom_point(size = 4, shape = 21, color = "black") +
+  geom_line(aes(group = `animal ID`), color = "grey") +
+  scale_fill_manual(
+    values = c("imi" = "#538D71", "var" = "#A26021", "base" = "grey")
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none"
+  )
+```
+
+
+
+# Figure 2A - Brain neural activation beg vs no-beg
+```{r}
 ps6_data <- read_xlsx(
   "ps6_data.xlsx"
 )
-```
 
 ## Compute bubble geometry
 
-```{r compute}
 circleFun <- function(
   center = c(0, 0),
   diameter = 1,
@@ -134,12 +261,9 @@ size_legend <- tibble(
   x = leg_x_mid + (seq_len(n_leg) - (n_leg + 1) / 2) * leg_spacing,
   y = leg_y_base + leg_rads # bottom-align all circles on the same baseline
 )
-```
 
-## Plot
+## The Plot
 
-```{r plot}
-#| fig-cap: "Each bubble = one brain region. Left half (green) = begging tadpoles; right half (yellow) = non-begging. Radius ∝ mean area-corrected PS6 cell density."
 col_beg <- "#C4B500"
 col_non <- "#2A5D86"
 col_bg <- alpha("grey25", 0.25)
@@ -214,7 +338,7 @@ ggplot() +
   )
 ```
 
-# Figure 2B
+# Figure 2B - Boxplot ps6 cells in brain areas. Beg vs no-beg
 
 ```{r}
 ps6_data |>
@@ -403,7 +527,13 @@ ptrap_begging_cr <- fread(
 
 # Check raw counts of dopamine-related genes and FMR1
 ptrap_begging_cr |>
-  filter(str_detect(Geneid, "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TY3H|DOPO)(\\.|$)"))
+  filter(str_detect(
+    Geneid,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
+  ))
+
+sample_cols <- names(ptrap_begging_cr) |>
+  setdiff(c("Geneid", "description", "Length"))
 
 # Separate counts matrix and gene lengths for normalization
 counts.mat <- ptrap_begging_cr |>
@@ -429,12 +559,77 @@ counts_to_rpkm <- function(counts, gene_lengths_bp) {
 rpkm.mat <- counts_to_rpkm(counts.mat, gene.length)
 
 # Check RPKM values of dopamine-related genes and FMR1
-rpkm.mat |>
+rpkm.mat.filtered <- rpkm.mat |>
   rownames_to_column("gene_label") |>
   filter(str_detect(
     gene_label,
     "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
   ))
+
+#check normalized counts differences between IP and input with a boxplot per gene for dopamine-related genes and FMR1 just for begging condition
+
+rpkm.mat |>
+  rownames_to_column("gene_label") |>
+  filter(str_detect(
+    gene_label,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
+  )) |>
+  pivot_longer(-gene_label, names_to = "sample", values_to = "rpkm") |>
+  mutate(
+    treatment = if_else(str_detect(sample, "NB"), "NoBegging", "Begging"),
+    type = if_else(str_detect(sample, "ip"), "IP", "Input")
+  ) |>
+  ggplot(aes(x = treatment, y = rpkm, fill = type)) +
+  geom_boxplot(
+    outlier.shape = NA,
+    alpha = 0.7,
+    position = position_dodge(1)
+  ) +
+  geom_jitter(
+    aes(color = type),
+    position = position_jitterdodge(dodge.width = 1, jitter.width = 0.2),
+    size = 3,
+    alpha = 0.7
+  ) +
+  facet_wrap(~gene_label, scales = "free_y") +
+  # scale_fill_manual(values = c("Begging" = col_beg, "Non-begging" = col_non)) +
+  theme_classic() +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(color = "grey30", size = 10),
+    axis.text.y = element_text(color = "grey30", size = 10),
+    axis.title.y = element_text(color = "grey30", size = 11, face = "bold"),
+    axis.title.x = element_blank()
+  )
+
+# paired t-test on rpmk normalized counts for dopamine-related genes and FMR1 between IP and input for the begging condition
+
+rpkm.mat |>
+  rownames_to_column("gene_label") |>
+  filter(str_detect(
+    gene_label,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
+  )) |>
+  pivot_longer(-gene_label, names_to = "sample", values_to = "rpkm") |>
+  mutate(
+    treatment = if_else(str_detect(sample, "NB"), "NoBegging", "Begging"),
+    type = if_else(str_detect(sample, "ip"), "IP", "Input")
+  ) |>
+  filter(treatment == "Begging") |>
+  group_by(gene_label) |>
+  summarise(
+    t_stat = t.test(
+      rpkm[type == "IP"],
+      rpkm[type == "Input"],
+      paired = TRUE
+    )$statistic,
+    p_value = t.test(
+      rpkm[type == "IP"],
+      rpkm[type == "Input"],
+      paired = TRUE
+    )$p.value,
+    .groups = "drop"
+  )
 
 # paired t-test between IP and input for the begging condition
 ttest_beg_rpkm <- rpkm.mat |>
@@ -443,13 +638,23 @@ ttest_beg_rpkm <- rpkm.mat |>
     norm.method = "none",
     treatment_name = "B",
     #prior.count = 0.1,
+    # genes.filter = c(
+    #   "DBH",
+    #   "DRD5",
+    #   "DRD4",
+    #   "DRD1",
+    #   "DRD2",
+    #   "LOC138667764",
+    #   "LOC138671130",
+    #   "FMR1",
+    #   "TH",
+    #   "DRD1C"
+    # ),
+    # kable.out = TRUE,
     filter = FALSE
-  ) |>
-  pluck("results") |>
-  arrange(desc(logFC)) #|>
-#print(n = 1000)
+  )
 
-ttest_beg_rpkm |>
+ttest_beg_rpkm$results |>
   filter(str_detect(
     Gene,
     "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
@@ -457,7 +662,14 @@ ttest_beg_rpkm |>
 
 
 # Get FE values for beg condition
-FE_Beg <- ttest_beg_rpkm |>
+FE_Beg <- rpkm.mat |>
+  ptrap_de(
+    test_method = "paired.ttest",
+    norm.method = "none",
+    treatment_name = "B",
+    #prior.count = 0.1,
+    filter = FALSE
+  ) |>
   pluck("fe") |>
   select(-log2_mean_FE) |>
   mutate(FE1_Beg = log(FE_1), FE2_Beg = log(FE_2), FE3_Beg = log(FE_3)) |>
@@ -473,8 +685,17 @@ ttest_nobeg_rpkm <- rpkm.mat |>
     test_method = "paired.ttest",
     norm.method = "none",
     treatment_name = "NB",
-    filter = FALSE
+    filter = FALSE,
+    prior.count = 0.1
   )
+
+
+ttest_nobeg_rpkm$results |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
+  ))
+
 
 # Get FE values for non-begging condition
 FE_NB <- ttest_nobeg_rpkm |>
@@ -569,10 +790,12 @@ uttest_beg <- rpkm.mat |>
     norm.method = "none",
     #shrink.lfc = TRUE,
     treatment_name = "B",
-    filter = FALSE
+    filter = FALSE,
+    return_long = TRUE
   )
 
-uttest_beg |>
+
+uttest_beg$results |>
   # arrange(desc(logFC)) |>
   # head() |>
   # print(n = 7000) |>
@@ -580,6 +803,33 @@ uttest_beg |>
     Gene,
     "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
   ))
+
+
+# vertical barplot of logFC values in descending order for dopamine-related genes and FMR1 from the unpaired t-test DE analysis on raw counts with RPKM normalization
+
+uttest_beg$results |>
+  filter(str_detect(
+    Gene,
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
+  )) |>
+  mutate(Gene = factor(Gene, levels = Gene[order(logFC)])) |>
+  ggplot(aes(x = Gene, y = logFC, fill = logFC > 0)) +
+  geom_bar(stat = "identity", color = "black") +
+  coord_flip() +
+  labs(x = "Gene", y = "Log Fold Change (Begging vs Non-begging)") +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(
+      color = "grey30",
+      size = 10,
+      angle = 45,
+      hjust = 1
+    ),
+    axis.text.y = element_text(color = "grey30", size = 10),
+    axis.title.y = element_text(color = "grey30", size = 11, face = "bold"),
+    axis.title.x = element_blank()
+  )
 
 
 counts.mat |>
@@ -593,14 +843,14 @@ beg_LRT <- counts.mat |>
   #  arrange(desc(logFC)) |>
   #  print(n = 1200) |>
   ptrap_de(
-    test_method = "LRT",
+    test_method = "voom",
     norm.method = "none",
     treatment_name = "B",
-    filter = TRUE
+    filter = FALSE
   ) |>
   filter(str_detect(
     Gene,
-    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH)(\\.|$)"
+    "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764)(\\.|$)"
   ))
 
 ptrap_volcano(
@@ -742,7 +992,8 @@ utt_beg |>
 utt_beg$long_data
 ```
 
-# Figure 2E - Waffleplot of percentage of tadpoles displaying begging across different pharmacological challenges
+
+# Figure 2F - Waffleplot of percentage of tadpoles displaying begging across different pharmacological challenges
 
 
 ```{r}
@@ -768,80 +1019,266 @@ n_tad_beg_pharm <- list(
 do.call(waffle::iron, n_tad_beg_pharm)
 ```
 
-# Figure 2F - horizontal boxplots of begging time and total activity across different pharmacological challenges, all in gray scales with jittered points. Groups d2 and bro are the dame, should be called bro
+# FIgure 3A - Boxplot of percentage of TH positive neurons in Tp across begging, non-begging and control groups
 
 ```{r}
-pharm_behavior |>
-  pivot_longer(
-    cols = c(`beg time`, `total activity (s)`),
-    names_to = "behavior",
-    values_to = "value"
-  ) |>
-  mutate(group = recode(group, "d2" = "bro")) |>
-  ggplot(aes(x = group, y = value, fill = group)) +
-  geom_boxplot(outlier.shape = NA, alpha = 0.7) +
-  geom_jitter(width = 0.2, alpha = 0.3, size = 3) +
-  coord_flip() +
+TH_Tp_data <- read_xlsx(
+  "Fig2_TH_Tp.xlsx"
+)
+
+
+TH_Tp_data |>
+  filter_out(Group == "intermediate") |>
+  # mutate(Group = if_else(Group == "intermediate", "begging", Group)) |>
+  mutate(Group = factor(Group, levels = c("begging", "non", "control"))) |>
+  ggplot(aes(x = Group, y = perTH_Tp * 100, fill = Group)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.7, width = 0.5) +
+  geom_jitter(
+    aes(fill = Group),
+    position = position_jitter(width = 0.1),
+    size = 4,
+    alpha = 0.5,
+    shape = 21,
+    color = "grey30"
+  ) +
   scale_fill_manual(
     values = c(
-      "veh" = "white",
-      "skf" = "white",
-      "sch" = "white",
-      "rac" = "white",
-      "bro" = "white"
-    ),
-    name = NULL
+      "begging" = "#C4B500",
+      "non" = "#2A5D86",
+      "control" = "grey70"
+    )
   ) +
-  labs(x = "Treatment Group", y = "Time (s)") +
   theme_classic() +
   theme(
     legend.position = "none",
     axis.text = element_text(color = "grey30", size = 10),
     axis.title = element_text(color = "grey30", size = 11, face = "bold")
   ) +
-  facet_wrap(~behavior, scales = "free_y", ncol = 3) +
   scale_y_sqrt()
+```
 
+# Figure 3B - boxplot of activity time between water conditions 
 
-library(tidyverse)
+```{r}
+water_cond <- read_xlsx(
+  "Fig3_boxplot_activity_water.xlsx"
+)
 
-# Data
-data <- data.frame(
-  individual = paste0("Mister ", 1:60),
-  group = rep(c("A", "B", "C", "D"), c(10, 30, 14, 6)),
-  value = sample(10:100, 60, replace = TRUE)
-) |>
-  bind_rows(data.frame(
-    individual = NA,
-    group = rep(c("A", "B", "C", "D"), each = 4),
-    value = NA
-  )) |>
-  arrange(group) |>
-  mutate(
-    id = row_number(),
-    angle = 90 - 360 * (id - 0.5) / n(),
-    hjust = if_else(angle < -90, 1, 0),
-    angle = if_else(angle < -90, angle + 180, angle)
-  )
-
-# Plot
-ggplot(data, aes(x = factor(id), y = value, fill = group)) +
-  geom_bar(stat = "identity", alpha = 0.5) +
-  geom_text(
-    aes(y = value + 10, label = individual, hjust = hjust, angle = angle),
-    color = "black",
-    fontface = "bold",
-    alpha = 0.6,
-    size = 2.5
+water_cond |>
+  ggplot(aes(x = Group, y = `Normalized Activity`, fill = Group)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_jitter(
+    aes(fill = Group),
+    position = position_jitter(width = 0.1),
+    size = 4,
+    alpha = 0.5,
+    shape = 21,
+    color = "grey30"
   ) +
-  ylim(-100, 120) +
-  coord_polar() +
-  theme_minimal() +
+  scale_fill_manual(
+    values = c(
+      "imi" = "#538D71",
+      "var" = "#A26021",
+      "con" = "grey70"
+    )
+  ) +
+  theme_classic() +
   theme(
     legend.position = "none",
-    axis.text = element_blank(),
-    axis.title = element_blank(),
-    panel.grid = element_blank(),
-    plot.margin = unit(rep(-1, 4), "cm")
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold")
+  ) +
+  scale_y_sqrt()
+```
+
+# Figure 3D - boxplot of percentage of TH positive neurons in POA, TP-rostral and TP-caudal across water conditions
+
+```{r}
+TH_POA_TP <- read_xlsx(
+  "Fig3_TH_cells_water.xlsx"
+)
+
+TH_POA_TP |>
+  mutate(ncells = as.numeric(ncells)) |>
+  pivot_wider(names_from = Type, values_from = ncells) |>
+  #create column of % TH positive cells, dividing TH_ps6 cells by TH cells
+  mutate(perTH = (TH_ps6 / TH) * 100) |>
+  ggplot(aes(x = Group, y = perTH, fill = Group)) +
+  geom_boxplot(outlier.shape = NA, width = 0.7) +
+  geom_jitter(
+    aes(fill = Group),
+    position = position_jitter(width = 0.1),
+    size = 4,
+    alpha = 0.5,
+    shape = 21,
+    color = "grey30"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "imi" = "#538D71",
+      "var" = "#A26021",
+      "con" = "grey70"
+    )
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  ) +
+  facet_wrap(~Region)
+```
+
+# Figure 4A - boxplot of ps6 + in MLR
+```{r}
+ps6_MLR <- read_xlsx(
+  "Fig4_Motor_neurons.xlsx"
+)
+
+
+ps6_MLR |>
+  mutate(ps6_cells = as.numeric(`# of pS6 MNs`)) |>
+  filter_out(Group == "intermediate") |>
+  ggplot(aes(x = Group, y = ps6_cells, fill = Group)) +
+  geom_boxplot(outlier.shape = NA, width = 0.5) +
+  geom_jitter(
+    aes(fill = Group),
+    position = position_jitter(width = 0.1),
+    size = 4,
+    alpha = 0.5,
+    shape = 21,
+    color = "grey30"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "begging" = "#C4B500",
+      "non" = "#2A5D86",
+      "control" = "grey70"
+    )
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
   )
+```
+
+# Figure 4B - boxplot of TH + in POA, rTP and cTP across injections
+
+```{r}
+TH_POA_TP_inj <- read_xlsx(
+  "Fig4_Dopa_proj_MLR.xlsx"
+)
+
+TH_POA_TP_inj |>
+  pivot_longer(
+    cols = c(nTH_POA, nTH_rTP, nTH_cTP),
+    names_to = "Type",
+    values_to = "ncells"
+  ) |>
+  mutate(Type = factor(Type, levels = c("nTH_cTP", "nTH_rTP", "nTH_POA"))) |>
+  mutate(ncells = as.numeric(ncells)) |>
+  mutate(
+    group_reg = factor(
+      interaction(group, region),
+      levels = c(
+        "veh.MLR",
+        "drug.MLR",
+        "veh.StrNAcc",
+        "drug.StrNAcc"
+      )
+    )
+  ) |>
+  #create column of % TH positive cells, dividing TH_ps6 cells by TH cells
+  ggplot(aes(
+    x = group_reg,
+    y = ncells,
+    fill = group_reg
+  )) +
+  geom_boxplot(outlier.shape = NA, width = 0.7) +
+  geom_jitter(
+    aes(fill = group_reg),
+    position = position_jitter(width = 0.1),
+    size = 3,
+    alpha = 0.5,
+    shape = 21,
+    color = "grey30"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "veh.MLR" = "grey70",
+      "drug.MLR" = "#f88707ff",
+      "veh.StrNAcc" = "grey70",
+      "drug.StrNAcc" = "#f88707ff"
+    )
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  ) +
+  facet_wrap(~Type)
+```
+
+# Figure 4C - boxplot of activity time across injections
+
+```{r}
+TH_POA_TP_inj |>
+  pivot_longer(
+    cols = c(`Beg(sec)`, Activity),
+    names_to = "beh",
+    values_to = "time"
+  ) |>
+  mutate(beh = factor(beh, levels = c("Beg(sec)", "Activity"))) |>
+  mutate(time = as.numeric(time)) |>
+  mutate(
+    group_reg = factor(
+      interaction(group, region),
+      levels = c(
+        "veh.MLR",
+        "drug.MLR",
+        "veh.StrNAcc",
+        "drug.StrNAcc"
+      )
+    )
+  ) |>
+  ggplot(aes(
+    x = group_reg,
+    y = time,
+    fill = group_reg
+  )) +
+  geom_boxplot(outlier.shape = NA, width = 0.7) +
+  geom_jitter(
+    aes(fill = group_reg),
+    position = position_jitter(width = 0.1),
+    size = 3,
+    alpha = 0.5,
+    shape = 21,
+    color = "grey30"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "veh.MLR" = "grey70",
+      "drug.MLR" = "#f88707ff",
+      "veh.StrNAcc" = "grey70",
+      "drug.StrNAcc" = "#f88707ff"
+    )
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold"),
+    panel.grid.major = element_blank(),
+    panel.grid.minor = element_blank()
+  ) +
+  facet_wrap(~beh)
 ```
