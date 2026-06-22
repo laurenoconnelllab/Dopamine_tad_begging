@@ -632,9 +632,9 @@ rpkm.mat |>
   )
 
 # paired t-test between IP and input for the begging condition
-ttest_beg_rpkm <- rpkm.mat |>
+ttest_beg_CPM<- counts.mat |>
   ptrap_de(
-    test_method = "paired.ttest",
+    test_method = "voom",
     norm.method = "none",
     treatment_name = "B",
     #prior.count = 0.1,
@@ -654,7 +654,7 @@ ttest_beg_rpkm <- rpkm.mat |>
     filter = FALSE
   )
 
-ttest_beg_rpkm$results |>
+ttest_beg_CPM |>
   filter(str_detect(
     Gene,
     "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
@@ -680,17 +680,17 @@ FE_Beg <- rpkm.mat |>
   select(Gene, FE1_Beg, FE2_Beg, FE3_Beg)
 
 # paired t-test between IP and input for the non-begging condition
-ttest_nobeg_rpkm <- rpkm.mat |>
+ttest_nobeg_CPM <- counts.mat |>
   ptrap_de(
     test_method = "paired.ttest",
-    norm.method = "none",
+    norm.method = "CPM",
     treatment_name = "NB",
     filter = FALSE,
     prior.count = 0.1
   )
 
 
-ttest_nobeg_rpkm$results |>
+ttest_nobeg_CPM$results |>
   filter(str_detect(
     Gene,
     "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
@@ -698,7 +698,7 @@ ttest_nobeg_rpkm$results |>
 
 
 # Get FE values for non-begging condition
-FE_NB <- ttest_nobeg_rpkm |>
+FE_NB <- ttest_nobeg_CPM |>
   pluck("fe") |>
   select(-log2_mean_FE) |>
   mutate(FE1_NB = log(FE_1), FE2_NB = log(FE_2), FE3_NB = log(FE_3)) |>
@@ -784,25 +784,26 @@ ttest_beg$fe |>
   ))
 
 
-uttest_beg <- rpkm.mat |>
+uttest_beg <- counts.mat |>
   ptrap_de(
     test_method = "unpaired.ttest",
-    norm.method = "none",
+    norm.method = "CPM",
     #shrink.lfc = TRUE,
     treatment_name = "B",
-    filter = FALSE,
-    return_long = TRUE
+    filter = FALSE
   )
 
 
-uttest_beg$results |>
+uttest_beg |>
   # arrange(desc(logFC)) |>
   # head() |>
   # print(n = 7000) |>
   filter(str_detect(
     Gene,
     "^(FMR1|DRD1|DRD5|DRD1C|DRD4|TH|DBH|LOC138671130|LOC138667764|CDNF|DRD2)(\\.|$)"
-  ))
+  )) |> 
+    left_join(ptrap_begging_cr |> select(Geneid, description), by = c("Gene" = "Geneid")) |>
+  select(Gene, description, everything())
 
 
 # vertical barplot of logFC values in descending order for dopamine-related genes and FMR1 from the unpaired t-test DE analysis on raw counts with RPKM normalization
