@@ -20,6 +20,18 @@ library(data.table)
 library(pTRAPPING)
 library(poisonfrogs)
 library(hrbrthemes)
+library(kableExtra)
+library(rstatix)
+library(MASS)
+library(lme4)
+library(glmmTMB)
+library(broom.mixed)
+library(waffle)
+library(conflicted)
+library(emmeans)
+
+conflicts_prefer(dplyr::select)
+
 ```
 
 # Figure 1B - Sensory modalities and percentage of begging and non-begging tadpoles
@@ -27,8 +39,8 @@ library(hrbrthemes)
 ```{r}
 sen_modal <- read_xlsx("Fig1_Sensory_beg.xlsx")
 
-sen_modal %>%
-  group_by(Stim, Trial.Type) %>%
+sen_modal |>
+  group_by(Stim, Trial.Type) |>
   summarise(
     prop_positive = mean(`Beg Num` > 0, na.rm = TRUE),
     .groups = "drop"
@@ -80,7 +92,7 @@ sen_modal %>%
     fontface = "bold",
     alpha = 0.6,
     size = 2.5,
-    data = . %>% filter(!is.na(Trial.Type) & type == "prop_positive")
+    data = . |> filter(!is.na(Trial.Type) & type == "prop_positive")
   ) +
   scale_fill_manual(
     values = c(prop_positive = "#C4B500", prop_negative = "#2A5D86")
@@ -96,6 +108,63 @@ sen_modal %>%
     plot.margin = unit(rep(-1, 4), "cm"),
     plot.background = element_rect(fill = "white", color = NA)
   )
+
+# Test for significant differences in begging proportions between Trial.Type, using Fisher's exact test (2x2 contingency table) for each sensory modality
+
+# Create a binary variable for whether each tadpole begged (TRUE/FALSE)
+beg_binary <- sen_modal |>
+  filter(Trt != "NA", !is.na(`Beg Num`)) |>
+  mutate(begged = `Beg Num` > 0) |> 
+  select(AnimalID, Stim, Trt, `Beg Num`, begged)
+
+# Define the comparisons to test for each sensory modality
+comparisons <- list(
+  list(stim = "Visual", trt1 = "Fem",     trt2 = "Control"),
+  list(stim = "Chem",   trt1 = "Fem",     trt2 = "Control"),
+  list(stim = "Multi",  trt1 = "Fem",     trt2 = "Control"),
+  list(stim = "Multi",  trt1 = "Fem",     trt2 = "Mixed"),
+  list(stim = "Multi",  trt1 = "Mixed",   trt2 = "Control")
+)
+
+# Function to run Fisher's exact test for a given sensory modality and treatment pair
+run_fisher2 <- function(data, stim, trt1, trt2) {
+  sub <- data |> filter(Stim == stim, Trt %in% c(trt1, trt2))
+  tbl <- table(sub$Trt, sub$begged)
+  # Reorder: rows = trt1/trt2, cols = TRUE first so OR > 1 = more begging in trt1
+  tbl <- tbl[c(trt1, trt2), c("TRUE", "FALSE"), drop = FALSE]
+  ft  <- fisher.test(tbl)
+  tibble(
+    Stim       = stim,
+    Trt1       = trt1,
+    Trt2       = trt2,
+    n_trt1     = sum(sub$Trt == trt1),
+    beg_trt1   = sum(sub$Trt == trt1 & sub$begged),
+    prop_trt1  = round(beg_trt1 / n_trt1, 2),
+    n_trt2     = sum(sub$Trt == trt2),
+    beg_trt2   = sum(sub$Trt == trt2 & sub$begged),
+    prop_trt2  = round(beg_trt2 / n_trt2, 2),
+    OR         = round(ft$estimate, 2),
+    CI_lo      = round(ft$conf.int[1], 2),
+    CI_hi      = round(ft$conf.int[2], 2),
+    p_value    = round(ft$p.value, 3)
+  )
+}
+
+# Run Fisher's exact test for each comparison and adjust p-values for multiple comparisons using the Benjamini-Hochberg method
+results2 <- comparisons |>
+  map(\(x) run_fisher2(beg_binary, x$stim, x$trt1, x$trt2)) |>
+  list_rbind() |>
+  mutate(p_adj_BH = round(p.adjust(p_value, method = "BH"), 3))
+
+results2 |> 
+  kable() |>
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE,
+    position = "center"
+  )
+
+
 ```
 
 # Figure 1C - Boxplot of begging time across multisensory modalities
@@ -123,6 +192,56 @@ sen_modal |>
   theme(
     legend.position = "none"
   )
+
+# Test differences in begging time between treatments in 'Multi' Stim using Kruskal-Wallis test and pairwise Wilcoxon tests with Benjamini-Hochberg correction
+
+kruskal_test <- sen_modal |>
+  filter(Stim == "Multi") |>
+  kruskal.test(`Beg Time` ~ Trt, data = .)
+
+pairwise_wilcox <- sen_modal |>
+  filter(Stim == "Multi") |>
+  (\(d) pairwise.wilcox.test(
+    x = d$`Beg Time`,
+    g = d$Trt,
+    p.adjust.method = "BH"
+  ))() |> 
+  broom::tidy()
+
+
+beg_wilck <- sen_modal |>
+        filter(Stim == "Multi") |> 
+        dplyr::select(AnimalID, Trt, `Beg Time`, `Beg Num`) 
+
+# Dunn's test for pairwise comparisons of begging time between treatments in 'Multi' Stim, with Benjamini-Hochberg correction
+
+beg_wilck |> 
+  dunn_test(`Beg Time` ~ Trt, p.adjust.method = "BH") |>
+  kable() |>
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE,
+    position = "center"
+  )
+
+# Test differences in begging number between treatments in 'Multi' Stim using negative binomial GLM and GLMM (the latter accounts for repeated measures per AnimalID)
+glm.beg <- glm.nb(`Beg Num` ~ Trt, data = beg_wilck)
+
+summary(glm.beg)
+
+glmm.beg <- glmer.nb(`Beg Num` ~ Trt + (1 | AnimalID), data = beg_wilck)
+
+summary(glmm.beg)
+
+
+# Test differences in begging time between treatments in 'Multi' Stim using Gamma and GLMM
+
+glmmTMBeg <- glmmTMB(sqrt(`Beg Time` + 1) ~ Trt + (1 | AnimalID), data = beg_wilck, 
+                      family = Gamma(link = "log"))
+
+summary(glmmTMBeg)
+
+
 ```
 
 # Figure 1D - Sensory ablations plot
@@ -150,6 +269,20 @@ ablat |>
   theme(
     legend.position = "none"
   )
+
+# Test differences in begging time using a generalized linear mixed model (GLMM) with a Gamma distribution and log link, accounting for repeated measures per animal across different sensory ablation conditions. Tests are done per group (Anosmic, Blind, Sham, Blind+Anosmic) and between stimulus (imi, var, base).
+
+ablat |> 
+  filter_out(stim == "base") |>
+  group_by(group) |>
+  group_modify(~ {
+    model <- glmmTMB(sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`), 
+                     data = .x, 
+                     family = Gamma(link = "log"))
+    broom.mixed::tidy(model) |>
+      dplyr::select(-any_of("group"))
+  })
+
 ```
 
 
@@ -336,6 +469,27 @@ ggplot() +
     legend.key.size = unit(14, "pt"),
     legend.spacing.x = unit(6, "pt")
   )
+
+
+# test for significant differences in PS6 cell density between begging and non-begging groups for each brain region separately, using glmm.nb to account for overdispersion and including animal ID as a random effect
+
+ps6_data |>
+  pivot_longer(BST:VP_DP, names_to = "region", values_to = "value") |>
+  group_by(region) |>
+  group_modify(~ {
+    model <- glm.nb(value ~ group, data = .x)
+    broom.mixed::tidy(model) |>
+      dplyr::select(-any_of("region"))
+  }) |>
+  kable() |>
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE,
+    position = "left"
+  )
+
+
+
 ```
 
 # Figure 2B - Boxplot ps6 cells in brain areas. Beg vs no-beg
@@ -994,7 +1148,7 @@ utt_beg$long_data
 ```
 
 
-# Figure 2F - Waffleplot of percentage of tadpoles displaying begging across different pharmacological challenges
+# Figure 2E - Waffleplot of percentage of tadpoles displaying begging across different pharmacological challenges
 
 
 ```{r}
@@ -1020,7 +1174,72 @@ n_tad_beg_pharm <- list(
 do.call(waffle::iron, n_tad_beg_pharm)
 ```
 
-# FIgure 3A - Boxplot of percentage of TH positive neurons in Tp across begging, non-begging and control groups
+# Figure 2F -  Boxplots of begging time and total activity between pharmacological challenges
+```{r}
+pharm_behavior |>
+  select(group, `beg time`, `total activity (s)`) |>
+  pivot_longer(cols = c(`beg time`, `total activity (s)`), names_to = "behavior", values_to = "value") |>
+  ggplot(aes(x = group, y = value)) +
+  geom_boxplot(outlier.shape = NA, alpha = 0.7, width = 0.5) +
+  geom_jitter(
+    aes(fill = group),
+    position = position_jitter(width = 0.1),
+    size = 4,
+    alpha = 0.5,
+    shape = 21,
+    color = "grey30"
+  ) +
+  scale_fill_manual(
+    values = c(
+      "imi" = "#538D71",
+      "var" = "#A26021",
+      "con" = "grey70"
+    )
+  ) +
+  theme_classic() +
+  theme(
+    legend.position = "none",
+    axis.text = element_text(color = "grey30", size = 10),
+    axis.title = element_text(color = "grey30", size = 11, face = "bold")
+  ) +
+  scale_y_sqrt() +
+  labs(x = "Pharmacological Challenge", y = "Begging Time (s)") +
+  facet_wrap(~behavior, scales = "free_x", nrow = 1) +
+  coord_flip()
+
+
+# Tests for begging time and total activity separately between pharmacological challenges using a glm.nb model to account for overdispersion in the data
+pharm_behavior |>
+  group_modify(~ {
+    model <- glmmTMB(sqrt(`beg time` + 1) ~ group + (1 | `animal id`), 
+                     data = .x, 
+                     family = Gamma(link = "log"))
+    broom.mixed::tidy(model) |>
+      dplyr::select(-any_of("group"))
+  })
+
+
+#Beg time
+beg_time_mod <- glmmTMB(sqrt(`beg time` + 1) ~ group + (1 | `animal id`), 
+                       data = pharm_behavior, 
+                       family = Gamma(link = "log"))
+
+
+
+beg_time_emmeans <- emmeans(beg_time_mod, list(pairwise ~ group), 
+                           adjust = "tukey")
+
+#Total activity
+total_activity_mod <- glmmTMB(sqrt(`total activity (s)` + 1) ~ group + (1 | `animal id`), 
+                             data = pharm_behavior, 
+                             family = Gamma(link = "log"))
+
+total_activity_emmeans <- emmeans(total_activity_mod, list(pairwise ~ group), 
+                                 adjust = "tukey")
+
+```
+
+# Figure 3A - Boxplot of percentage of TH positive neurons in Tp across begging, non-begging and control groups
 
 ```{r}
 TH_Tp_data <- read_xlsx(
@@ -1056,6 +1275,15 @@ TH_Tp_data |>
     axis.title = element_text(color = "grey30", size = 11, face = "bold")
   ) +
   scale_y_sqrt()
+
+# Test for percentage of TH positive neurons in Tp between begging, non-begging and control groups using a glm.nb model to account for overdispersion in the data
+TH_Tp_mod <- glmmTMB(sqrt(perTH_Tp + 1) ~ Group + (1 | `Animal ID`), 
+                    data = TH_Tp_data |> filter_out(Group == "intermediate"), 
+                    family = Gamma(link = "log"))
+
+TH_Tp_emmeans <- emmeans(TH_Tp_mod, list(pairwise ~ Group), 
+                        adjust = "tukey")
+
 ```
 
 # Figure 3B - boxplot of activity time between water conditions 
@@ -1090,6 +1318,19 @@ water_cond |>
     axis.title = element_text(color = "grey30", size = 11, face = "bold")
   ) +
   scale_y_sqrt()
+
+
+# Test for activity time between water conditions using a glm.nb model to account for overdispersion in the data
+
+glmm.activity_mod <- glmmTMB(sqrt(`Normalized Activity` + 1) ~ Group + (1 | `Animal ID`), 
+                        data = water_cond, 
+                        family = Gamma(link = "log"))
+
+summary(glmm.activity_mod)
+
+glmm.activity_emmeans <- emmeans(glmm.activity_mod, list(pairwise ~ Group), 
+                        adjust = "tukey")
+
 ```
 
 # Figure 3D - boxplot of percentage of TH positive neurons in POA, TP-rostral and TP-caudal across water conditions
@@ -1130,6 +1371,48 @@ TH_POA_TP |>
     panel.grid.minor = element_blank()
   ) +
   facet_wrap(~Region)
+
+# Test for percentage of TH positive neurons in POA, TP-rostral and TP-caudal separately across water conditions using a glm.nb model to account for overdispersion in the data
+
+
+# POA
+TH_POA_mod <- glmmTMB(sqrt(perTH + 1) ~ Group + (1 | `Animal ID`), 
+                        data = TH_POA_TP |>
+                          mutate(ncells = as.numeric(ncells)) |>
+                          pivot_wider(names_from = Type, values_from = ncells) |>
+                          mutate(perTH = (TH_ps6 / TH) * 100) |> 
+                          filter(Region == "POA"),
+                        family = Gamma(link = "log"))
+
+TH_POA_mod_emmeans <- emmeans(TH_POA_mod, list(pairwise ~ Group), 
+                        adjust = "tukey")
+
+
+#TP-rostral
+TH_rTP_mod <- glmmTMB(sqrt(perTH + 1) ~ Group + (1 | `Animal ID`), 
+                        data = TH_POA_TP |>
+                          mutate(ncells = as.numeric(ncells)) |>
+                          pivot_wider(names_from = Type, values_from = ncells) |>
+                          mutate(perTH = (TH_ps6 / TH) * 100) |>
+                          filter(Region == "TPr"),
+                        family = Gamma(link = "log"))
+
+TH_rTP_mod_emmeans <- emmeans(TH_rTP_mod, list(pairwise ~ Group), 
+                        adjust = "tukey")
+
+
+#TP-caudal
+TH_cTP_mod <- glmmTMB(sqrt(perTH + 1) ~ Group + (1 | `Animal ID`), 
+                        data = TH_POA_TP |>
+                          mutate(ncells = as.numeric(ncells)) |>
+                          pivot_wider(names_from = Type, values_from = ncells) |>
+                          mutate(perTH = (TH_ps6 / TH) * 100) |>
+                          filter(Region == "TPc"),
+                        family = Gamma(link = "log"))
+
+TH_cTP_mod_emmeans <- emmeans(TH_cTP_mod, list(pairwise ~ Group), 
+                        adjust = "tukey")
+
 ```
 
 # Figure 4A - boxplot of ps6 + in MLR
@@ -1167,9 +1450,23 @@ ps6_MLR |>
     panel.grid.major = element_blank(),
     panel.grid.minor = element_blank()
   )
+
+
+# Test for number of ps6 positive neurons in MLR between begging, non-begging and control groups using a glm.nb model to account for overdispersion in the data
+ps6_MLR_mod <- glmmTMB(sqrt(ps6_cells + 1) ~ Group + (1 | `Animal ID`), 
+                        data = ps6_MLR |>
+                          mutate(ps6_cells = as.numeric(`# of pS6 MNs`)) |>
+                          filter_out(Group == "intermediate"),
+                        family = Gamma(link = "log"))
+
+
+ps6_MLR_mod_emmeans <- emmeans(ps6_MLR_mod, list(pairwise ~ Group), 
+                        adjust = "tukey")
+
+
 ```
 
-# Figure 4B - boxplot of TH + in POA, rTP and cTP across injections
+# Figure 4E - boxplot of TH + in POA, rTP and cTP across injections
 
 ```{r}
 TH_POA_TP_inj <- read_xlsx(
@@ -1195,6 +1492,7 @@ TH_POA_TP_inj |>
       )
     )
   ) |>
+    select(group_reg, Type, ncells) |>
   #create column of % TH positive cells, dividing TH_ps6 cells by TH cells
   ggplot(aes(
     x = group_reg,
@@ -1227,9 +1525,57 @@ TH_POA_TP_inj |>
     panel.grid.minor = element_blank()
   ) +
   facet_wrap(~Type)
+
+
+# Test for number of TH positive neurons in POA, rTP and cTP separately across injections using a glm.nb model to account for overdispersion in the data
+
+
+long_TH_data <- TH_POA_TP_inj |>
+  pivot_longer(
+    cols = c(nTH_POA, nTH_rTP, nTH_cTP),
+    names_to = "Type",
+    values_to = "ncells"
+  ) |>
+  mutate(Type = factor(Type, levels = c("nTH_cTP", "nTH_rTP", "nTH_POA"))) |>
+  mutate(ncells = as.numeric(ncells)) |>
+  mutate(
+    group_reg = factor(
+      interaction(group, region),
+      levels = c(
+        "veh.MLR",
+        "drug.MLR",
+        "veh.StrNAcc",
+        "drug.StrNAcc"
+      )
+    )
+  ) |>
+  select(`animal ID`, group_reg, Type, ncells, `Beg(sec)`, Activity)
+
+#POA
+ 
+TH_POA_mod <- glmmTMB(sqrt(ncells + 1) ~ group_reg + (1 | `animal ID`), 
+          family = Gamma(link = "log"), data = long_TH_data |> filter(Type == "nTH_POA"))
+
+TH_POA_mod_emmeans <- emmeans(TH_POA_mod, list(pairwise ~ group_reg), 
+                        adjust = "tukey")
+
+
+#rTP
+TH_rTP_mod <- glmmTMB(sqrt(ncells + 1) ~ group_reg + (1 | `animal ID`), 
+          family = Gamma(link = "log"), data = long_TH_data |> filter(Type == "nTH_rTP"))
+
+TH_rTP_mod_emmeans <- emmeans(TH_rTP_mod, list(pairwise ~ group_reg), 
+                        adjust = "tukey")
+
+#cTP
+TH_cTP_mod <- glmmTMB(sqrt(ncells + 1) ~ group_reg + (1 | `animal ID`), 
+          family = Gamma(link = "log"), data = long_TH_data |> filter(Type == "nTH_cTP"))
+
+TH_cTP_mod_emmeans <- emmeans(TH_cTP_mod, list(pairwise ~ group_reg), 
+                        adjust = "tukey")
 ```
 
-# Figure 4C - boxplot of activity time across injections
+# Figure 4D - boxplot of activity time across injections
 
 ```{r}
 TH_POA_TP_inj |>
@@ -1282,4 +1628,24 @@ TH_POA_TP_inj |>
     panel.grid.minor = element_blank()
   ) +
   facet_wrap(~beh)
+
+
+# Test for begging time and activity time across injections using a glm.nb model to account for overdispersion in the data
+
+#Begging time
+
+beg_t_inj_mod <- glmer(sqrt(`Beg(sec)` + 1) ~ group_reg + (1 | `animal ID`),
+                      family = Gamma(link = "log"), 
+                      data = long_TH_data)
+
+beg_t_inj_mod_emmeans <- emmeans(beg_t_inj_mod, list(pairwise ~ group_reg), 
+                        adjust = "tukey")
+
+#Activity time
+activity_t_inj_mod <- glmer(sqrt(`Activity` + 1) ~ group_reg + (1 | `animal ID`),
+                      family = Gamma(link = "log"), 
+                      data = long_TH_data)
+
+activity_t_inj_mod_emmeans <- emmeans(activity_t_inj_mod, list(pairwise ~ group_reg), 
+                        adjust = "tukey")
 ```
