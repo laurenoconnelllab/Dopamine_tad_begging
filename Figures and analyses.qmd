@@ -755,8 +755,43 @@ ttest_beg_CPM <- counts.mat |>
     test_method = "paired.ttest",
     norm.method = "CPM",
     treatment_name = "B",
-    filter = FALSE
+    filter = FALSE,
+    kable.out = TRUE,
+    genes.filter = c(
+      "fmr1-b",
+      "DRD4",
+      "TH",
+      "drd5",
+      "drd1",
+      "drd1c"
   )
+  )
+
+
+
+counts.mat |>
+  ptrap_de(
+    test_method = "paired.ttest",
+    norm.method = "CPM",
+    treatment_name = "B",
+    filter = FALSE) |> 
+  pluck("results") |>
+  ptrap_volcano(
+      fdr = FALSE,
+      point_alpha = 0.1,
+      lfc_threshold = 0,
+      treatment_col = "treatment",
+      genes.annot = c(
+      "fmr1-b",
+      "DRD4",
+      "TH",
+      "drd5",
+      "drd1",
+      "drd1c"
+  )
+)
+
+
 
 ttest_beg_CPM$results |>
   filter(str_detect(
@@ -772,8 +807,18 @@ ttest_nobeg_CPM <- counts.mat |>
     norm.method = "CPM",
     treatment_name = "NB",
     filter = FALSE,
-    prior.count = 0.1
+    prior.count = 0.1,
+    kable.out = TRUE,
+    genes.filter = c(
+      "fmr1-b",
+      "DRD4",
+      "TH",
+      "drd5",
+      "drd1",
+      "drd1c"
   )
+)
+
 
 
 ttest_nobeg_CPM$results |>
@@ -804,6 +849,9 @@ uttest_beg |>
   )) |> 
     left_join(ptrap_begging_cr |> select(Geneid, description), by = c("Gene" = "Geneid")) |>
   select(Gene, description, everything())
+
+
+
 
 
 # vertical barplot of logFC values in descending order for dopamine-related genes and FMR1 from the unpaired t-test DE analysis on raw counts with RPKM normalization
