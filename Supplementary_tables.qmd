@@ -1,0 +1,469 @@
+---
+title: "Supplementary tables unformated"
+format: docx
+---
+
+```{r packages, include=FALSE}
+library(tidyverse)
+library(ggforce)
+library(packcircles)
+library(readxl)
+library(data.table)
+library(pTRAPPING)
+library(poisonfrogs)
+library(hrbrthemes)
+library(kableExtra)
+library(rstatix)
+library(MASS)
+library(lme4)
+library(glmmTMB)
+library(broom.mixed)
+library(waffle)
+library(conflicted)
+library(emmeans)
+library(multcomp)
+library(flextable)
+
+conflicts_prefer(dplyr::select)
+conflicts_prefer(rstatix::filter)
+```
+
+
+Supplementary table 1. Pairwise comparisons of begging time between multimodal groups
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+
+#Supplementary Table 1
+sen_modal <- read_xlsx("Fig1_Sensory_beg.xlsx")
+
+beg_wilck <- sen_modal |>
+  filter(Stim == "Multi") |>
+  dplyr::select(AnimalID, Trt, `Beg Time`, `Beg Num`)
+
+glmmTMBeg <- glmmTMB(sqrt(`Beg Time` + 1) ~ Trt, data = beg_wilck)
+
+glmmTMBeg_emmeans <- emmeans(
+  glmmTMBeg,
+  list(pairwise ~ Trt),
+  adjust = "tukey"
+)
+
+glmmTMBeg_emmeans$`pairwise differences of Trt` |>
+  as_tibble() |>
+  rename(contrast = `1`) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    caption = "Pairwise comparisons of begging time between multimodal groups"
+  )
+```
+
+Supplementary table 2. Pairwise comparisons of begging time between sensory ablation groups
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+
+# Supplementary table 2. Pairwise comparisons of begging time between sensory ablation groups
+
+ablat <- read_xlsx("Fig1_Sens_ablations.xlsx")
+
+#Blind
+
+Blind_mod <- glmmTMB(
+  sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`),
+  family = Gamma(link = "log"),
+  data = ablat |>
+    filter_out(stim == "base") |>
+    filter(group == "Blind")
+)
+
+Blind_mod_emmeans <- emmeans(Blind_mod, list(pairwise ~ stim), adjust = "tukey")
+
+#Anosmic
+
+Anos_mod <- glmmTMB(
+  sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`),
+  family = Gamma(link = "log"),
+  data = ablat |>
+    filter_out(stim == "base") |>
+    filter(group == "Anosmic")
+)
+
+summary(Anos_mod)
+
+Anos_mod_emmeans <- emmeans(Anos_mod, list(pairwise ~ stim), adjust = "tukey")
+
+#Blind+anosmic
+Bl_anos_mod <- glmmTMB(
+  sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`),
+  family = Gamma(link = "log"),
+  data = ablat |>
+    filter_out(stim == "base") |>
+    filter(group == "Blind + Anosmic")
+)
+
+Bl_anos_mod_emmeans <- emmeans(
+  Bl_anos_mod,
+  list(pairwise ~ stim),
+  adjust = "tukey"
+)
+
+#Sham
+
+Sham_mod <- glmmTMB(
+  sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`),
+  family = Gamma(link = "log"),
+  data = ablat |>
+    filter_out(stim == "base") |>
+    filter(group == "Sham")
+)
+
+Sham_mod_emmeans <- emmeans(Sham_mod, list(pairwise ~ stim), adjust = "tukey")
+
+# All $`pairwise differences of stim` in one flextable
+bind_rows(
+  Blind_mod_emmeans$`pairwise differences of stim` |>
+    as_tibble() |>
+    mutate(group = "Blind"),
+  Anos_mod_emmeans$`pairwise differences of stim` |>
+    as_tibble() |>
+    mutate(group = "Anosmic"),
+  Bl_anos_mod_emmeans$`pairwise differences of stim` |>
+    as_tibble() |>
+    mutate(group = "Blind + Anosmic"),
+  Sham_mod_emmeans$`pairwise differences of stim` |>
+    as_tibble() |>
+    mutate(group = "Sham")
+) |>
+  rename(contrast = `1`) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    caption = "Pairwise comparisons of begging time between sensory ablation groups"
+  )
+```
+
+Supplementary table 3. Pairwise comparisons of PS6 cell density between begging and non-begging groups across brain regions
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+
+# Supplementary table 3. Pairwise comparisons PS6 cell density between begging and non-begging groups across brain regions
+
+ps6_data <- read_xlsx(
+  "ps6_data.xlsx"
+)
+
+ps6_data |>
+  pivot_longer(BST:VP_DP, names_to = "region", values_to = "value") |>
+  mutate(
+    group = factor(group, levels = c("non", "beg"))
+  ) |>
+  group_by(region) |>
+  group_modify(
+    ~ {
+      model <- glm.nb(value ~ group, data = .x)
+      broom.mixed::tidy(model) |>
+        dplyr::select(-any_of("region"))
+    }
+  ) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    caption = "Pairwise comparisons of PS6 cell density between begging and non-begging groups across brain regions"
+  )
+```
+
+
+Supplementary table 4. Differential expression analysis of begging and non-begging tadpoles
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+
+ptrap_begging_cr <- fread(
+  "pTRAP_CRL/gene_counts_dovetail_annotated.txt",
+  header = TRUE,
+  sep = "\t"
+)
+
+sample_cols <- names(ptrap_begging_cr) |>
+  setdiff(c("Geneid", "description", "Length", "gene_symbol", "gene_label"))
+
+# Separate counts matrix and gene lengths for normalization
+counts.mat <- ptrap_begging_cr |>
+  filter(!if_all(dplyr::all_of(sample_cols), ~ .x == 0)) |>
+  select(-description, -Length, -gene_symbol, -Geneid) |>
+  #remove duplicates in gene_label column
+  distinct(gene_label, .keep_all = TRUE) |>
+  column_to_rownames("gene_label")
+
+uttest_beg <- counts.mat |>
+  ptrap_de(
+    test_method = "unpaired.ttest",
+    norm.method = "CPM",
+    #gene.length = setNames(gene_length, rownames(counts.mat)),
+    #shrink.lfc = TRUE,
+    treatment_name = "B",
+    filter = FALSE
+  )
+
+
+uttest_beg |>
+  # arrange(desc(logFC)) |>
+  # head() |>
+  # print(n = 7000) |>
+  filter(str_detect(
+    Gene,
+    "^(fmr1-b|DRD4|TH|drd5|drd1|drd1c)(\\.|$)"
+  )) |>
+  left_join(
+    ptrap_begging_cr |> select(Geneid, description),
+    by = c("Gene" = "Geneid")
+  ) |>
+  select(Gene, description, everything()) |>
+  select(Gene, logFC, PValue, FDR) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    caption = "Differential expression analysis of begging and non-begging tadpoles"
+  )
+```
+
+
+Supplementary table 5. Pairwise comparisons of pharmacological treatments on begging time and total activity
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+
+pharm_behavior <- read_xlsx(
+  "Rimi_DApharm_Data_Final.xlsx",
+  sheet = "Behavior Data"
+)
+
+#Beg time
+beg_time_mod <- glmmTMB(
+  sqrt(`beg time` + 1) ~ group,
+  data = pharm_behavior,
+  family = Gamma(link = "log")
+)
+
+
+beg_time_emmeans <- emmeans(
+  beg_time_mod,
+  list(pairwise ~ group),
+  adjust = "tukey"
+)
+
+#Total activity
+total_activity_mod <- glmmTMB(
+  sqrt(`total activity (s)` + 1) ~ group,
+  data = pharm_behavior |>
+    filter_out(group == "d2"),
+  family = Gamma(link = "log")
+)
+
+total_activity_emmeans <- emmeans(
+  total_activity_mod,
+  list(pairwise ~ group),
+  adjust = "tukey"
+)
+
+bind_rows(
+  beg_time_emmeans$`pairwise differences of group` |>
+    as_tibble() |>
+    mutate(behavior = "Begging Time"),
+  total_activity_emmeans$`pairwise differences of group` |>
+    as_tibble() |>
+    mutate(behavior = "Total Activity")
+) |>
+  rename(contrast = `1`) |>
+  select(behavior, contrast, estimate, SE, df, z.ratio, p.value) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    caption = "Pairwise comparisons of pharmacological treatments on begging time and total activity"
+  )
+```
+
+
+
+Supplementary table 6. Pairwise comparisons of TH positive neurons between begging and non-begging groups, in Tp and POA
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+
+TH_Tp_data <- read_xlsx(
+  "Fig2_TH_Tp.xlsx"
+)
+# for Tp region
+TH_Tp_mod <- glmmTMB(
+  sqrt(perTH_Tp + 1) ~ Group,
+  data = TH_Tp_data |> filter_out(Group == "intermediate"),
+  family = Gamma(link = "log")
+)
+
+TH_Tp_emmeans <- emmeans(TH_Tp_mod, list(pairwise ~ Group), adjust = "tukey")
+
+# for POA region
+TH_POA_mod <- glmmTMB(
+  sqrt(perTH_POA + 1) ~ Group,
+  data = TH_Tp_data |> filter_out(Group == "intermediate"),
+  family = Gamma(link = "log")
+)
+
+TH_POA_emmeans <- emmeans(TH_POA_mod, list(pairwise ~ Group), adjust = "tukey")
+
+# combine $`pairwise differences of Group` for both models into a single kable
+bind_rows(
+  TH_Tp_emmeans$`pairwise differences of Group` |>
+    as_tibble() |>
+    mutate(Region = "Tp"),
+  TH_POA_emmeans$`pairwise differences of Group` |>
+    as_tibble() |>
+    mutate(Region = "POA")
+) |>
+  rename(
+    contrast = `1`
+  ) |>
+  select(Region, contrast, estimate, SE, df, z.ratio, p.value) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    caption = "Pairwise comparisons of TH positive neurons between begging and non-begging groups, in Tp and POA"
+  )
+```
+
+Supplementary Table 6. Pairwise comparisons in activity time between caregiver, non caregiver and control water groups
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+
+water_cond <- read_xlsx(
+  "Fig3_boxplot_activity_water.xlsx"
+)
+
+
+glmm.activity_mod <- glmmTMB(
+  sqrt(`Normalized Activity` + 1) ~ Group,
+  data = water_cond,
+  family = Gamma(link = "log")
+)
+
+
+glmm.activity_emmeans <- emmeans(
+  glmm.activity_mod,
+  list(pairwise ~ Group),
+  adjust = "tukey"
+)
+
+glmm.activity_emmeans$`pairwise differences of Group` |>
+  as_tibble() |>
+  rename(contrast = `1`) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    caption = "Pairwise comparisons in activity time between caregiver, non caregiver and control water groups"
+  )
+```
+
+Supplementary Table 7. Pairwise comparisons of TH positive neurons between water groups across POA, TP-rostral and TP-caudal brain regions
+
+```{r}
+#| echo: false
+#| warning: false
+#| message: false
+
+TH_POA_TP <- read_xlsx(
+  "Fig3_TH_cells_water.xlsx"
+)
+
+# POA
+TH_POA_mod <- glmmTMB(
+  sqrt(perTH + 1) ~ Group,
+  data = TH_POA_TP |>
+    mutate(ncells = as.numeric(ncells)) |>
+    pivot_wider(names_from = Type, values_from = ncells) |>
+    mutate(perTH = (TH_ps6 / TH) * 100) |>
+    filter(Region == "POA"),
+  family = Gamma(link = "log")
+)
+
+TH_POA_mod_emmeans <- emmeans(
+  TH_POA_mod,
+  list(pairwise ~ Group),
+  adjust = "tukey"
+)
+
+
+#TP-rostral
+TH_rTP_mod <- glmmTMB(
+  sqrt(perTH + 1) ~ Group,
+  data = TH_POA_TP |>
+    mutate(ncells = as.numeric(ncells)) |>
+    pivot_wider(names_from = Type, values_from = ncells) |>
+    mutate(perTH = (TH_ps6 / TH) * 100) |>
+    filter(Region == "TPr"),
+  family = Gamma(link = "log")
+)
+
+TH_rTP_mod_emmeans <- emmeans(
+  TH_rTP_mod,
+  list(pairwise ~ Group),
+  adjust = "tukey"
+)
+
+
+#TP-caudal
+TH_cTP_mod <- glmmTMB(
+  sqrt(perTH + 1) ~ Group,
+  data = TH_POA_TP |>
+    mutate(ncells = as.numeric(ncells)) |>
+    pivot_wider(names_from = Type, values_from = ncells) |>
+    mutate(perTH = (TH_ps6 / TH) * 100) |>
+    filter(Region == "TPc"),
+  family = Gamma(link = "log")
+)
+
+TH_cTP_mod_emmeans <- emmeans(
+  TH_cTP_mod,
+  list(pairwise ~ Group),
+  adjust = "tukey"
+)
+
+
+rbind(
+  TH_POA_mod_emmeans$`pairwise differences of Group` |>
+    as_tibble() |>
+    mutate(Region = "POA"),
+  TH_rTP_mod_emmeans$`pairwise differences of Group` |>
+    as_tibble() |>
+    mutate(Region = "TP-rostral"),
+  TH_cTP_mod_emmeans$`pairwise differences of Group` |>
+    as_tibble() |>
+    mutate(Region = "TP-caudal")
+) |>
+  rename(
+    contrast = `1`
+  ) |>
+  select(Region, contrast, estimate, SE, df, z.ratio, p.value) |>
+  flextable() |>
+  colformat_double(digits = 2) |>
+  set_caption(
+    caption = "Pairwise comparisons of TH positive neurons between water groups across POA, TP-rostral and TP-caudal brain regions"
+  )
+```
