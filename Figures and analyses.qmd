@@ -34,6 +34,8 @@ library(multcomp)
 library(flextable)
 library(writexl)
 library(ggsignif)
+library(DT)
+library(htmlwidgets)
 
 conflicts_prefer(dplyr::select)
 conflicts_prefer(rstatix::filter)
@@ -817,6 +819,10 @@ ttest_beg_julie$results |>
     full_width = FALSE,
     position = "center"
   )
+  
+
+
+
 
 # plotting volcano plot for Julie's t-test results, with dopamine-related genes and FMR1 annotated
 ttest_beg_julie$results |>
@@ -896,8 +902,27 @@ ttest_beg_CPM <- counts.mat |>
     norm.method = "CPM",
     #gene.length = setNames(gene_length, rownames(counts.mat)),
     treatment_name = "B",
-    filter = FALSE
+    filter = TRUE
   )
+
+
+
+table_html <- ttest_beg_CPM$results |>
+  filter(PValue < 0.05) |>
+  left_join(
+    ptrap_begging_cr |> select(gene_label, description),
+    by = c("Gene" = "gene_label")
+  ) |> 
+  select(Gene, description, logFC, t_statistic, PValue, FDR) |>
+  datatable(caption = "Differentially expressed genes in begging tadpoles") |> 
+  formatRound(columns = c("logFC", "t_statistic", "PValue", "FDR"), digits = 3)
+
+
+saveWidget(widget = table_html, file = "DE_table_begging.html") 
+
+
+
+
 
 # export an excel file with the DE results for the begging condition. Left join with the gene description from the original counts matrix for annotation. Only include genes with p-value < 0.05.
 ttest_beg_CPM$results |>
@@ -1502,6 +1527,7 @@ beg_time_mod <- glmmTMB(
   family = Gamma(link = "log")
 )
 
+summary(beg_time_mod)
 
 beg_time_emmeans <- emmeans(
   beg_time_mod,
@@ -2061,7 +2087,7 @@ TH_POA_TP_inj |>
 beg_t_inj_mod <- glmmTMB(
   sqrt(`Beg(sec)` + 1) ~ group_reg,
   family = Gamma(link = "log"),
-  data = long_TH_data
+  data = long_TH_data |> filter_out(`animal ID`== "OHDA-046")
 )
 
 beg_t_inj_mod_emmeans <- emmeans(
@@ -2076,6 +2102,7 @@ cld_beg_t_inj <- cld(
   Letters = letters
 )
 
+boxplot.stats(TH_POA_TP_inj |> filter(group == "drug" | region == "StrNAcc") |> select(`Beg(sec)`) |> pull())
 
 #Activity time
 activity_t_inj_mod <- glm(
