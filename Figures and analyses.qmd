@@ -44,7 +44,6 @@ conflicts_prefer(rstatix::filter)
 # Figure 1B - Sensory modalities and percentage of begging and non-begging tadpoles
 
 ```{r}
-
 sen_modal <- read_xlsx("Fig1_Sensory_beg.xlsx")
 
 sen_modal |>
@@ -384,7 +383,6 @@ bind_rows(
 # Figure 1E - Boxplot showing differences of \# ps6 cells between begging and non-begging tadpoles in OB, tectum, and torus.
 
 ```{r}
-
 ps6_ob_tect_tor <- read_xlsx("ps6_ob_tect_tor.xlsx")
 
 ps6_ob_tect_tor |>
@@ -819,9 +817,6 @@ ttest_beg_julie$results |>
     full_width = FALSE,
     position = "center"
   )
-  
-
-
 
 
 # plotting volcano plot for Julie's t-test results, with dopamine-related genes and FMR1 annotated
@@ -906,22 +901,18 @@ ttest_beg_CPM <- counts.mat |>
   )
 
 
-
 table_html <- ttest_beg_CPM$results |>
   filter(PValue < 0.05) |>
   left_join(
     ptrap_begging_cr |> select(gene_label, description),
     by = c("Gene" = "gene_label")
-  ) |> 
+  ) |>
   select(Gene, description, logFC, t_statistic, PValue, FDR) |>
-  datatable(caption = "Differentially expressed genes in begging tadpoles") |> 
+  datatable(caption = "Differentially expressed genes in begging tadpoles") |>
   formatRound(columns = c("logFC", "t_statistic", "PValue", "FDR"), digits = 3)
 
 
-saveWidget(widget = table_html, file = "DE_table_begging.html") 
-
-
-
+saveWidget(widget = table_html, file = "DE_table_begging.html")
 
 
 # export an excel file with the DE results for the begging condition. Left join with the gene description from the original counts matrix for annotation. Only include genes with p-value < 0.05.
@@ -2087,7 +2078,7 @@ TH_POA_TP_inj |>
 beg_t_inj_mod <- glmmTMB(
   sqrt(`Beg(sec)` + 1) ~ group_reg,
   family = Gamma(link = "log"),
-  data = long_TH_data |> filter_out(`animal ID`== "OHDA-046")
+  data = long_TH_data |> filter_out(`animal ID` == "OHDA-046")
 )
 
 beg_t_inj_mod_emmeans <- emmeans(
@@ -2102,7 +2093,12 @@ cld_beg_t_inj <- cld(
   Letters = letters
 )
 
-boxplot.stats(TH_POA_TP_inj |> filter(group == "drug" | region == "StrNAcc") |> select(`Beg(sec)`) |> pull())
+boxplot.stats(
+  TH_POA_TP_inj |>
+    filter(group == "drug" | region == "StrNAcc") |>
+    select(`Beg(sec)`) |>
+    pull()
+)
 
 #Activity time
 activity_t_inj_mod <- glm(
@@ -2221,7 +2217,6 @@ ps6_data |>
 # Supplementary Figure 2B - Volcanoplot showing IP/INPUT comparisons of begging and non-begging tadpoles
 
 ```{r}
-
 uttest_beg |>
   ptrap_volcano(
     fdr = FALSE,
