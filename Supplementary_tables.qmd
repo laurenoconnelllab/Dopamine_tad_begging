@@ -41,9 +41,13 @@ sen_modal <- read_xlsx("Fig1_Sensory_beg.xlsx")
 
 beg_wilck <- sen_modal |>
   filter(Stim == "Multi") |>
-  dplyr::select(AnimalID, Trt, `Beg Time`, `Beg Num`)
+  dplyr::select(AnimalID, Trt, `Beg Time`, `Beg Num`, `Total Activity`)
 
-glmmTMBeg <- glmmTMB(sqrt(`Beg Time` + 1) ~ Trt, data = beg_wilck)
+glmmTMBeg <- glmmTMB(
+  `Beg Time` ~ Trt + offset(log(`Total Activity`) + 1),
+  family = tweedie(link = "log"),
+  data = beg_wilck
+)
 
 glmmTMBeg_emmeans <- emmeans(
   glmmTMBeg,
@@ -53,7 +57,7 @@ glmmTMBeg_emmeans <- emmeans(
 
 glmmTMBeg_emmeans$`pairwise differences of Trt` |>
   as_tibble() |>
-  rename(contrast = `1`) |>
+  rename(contrast = `2`) |>
   flextable() |>
   colformat_double(digits = 2) |>
   set_caption(
@@ -72,75 +76,35 @@ Supplementary table 2. Pairwise comparisons of begging time between sensory abla
 
 ablat <- read_xlsx("Fig1_Sens_ablations.xlsx")
 
-#Blind
+# Test differences in begging time using a generalized linear mixed model (GLMM) with a Tweedie distribution and log link, accounting for repeated measures per animal across different sensory ablation conditions, and using total activity as an offset
 
-Blind_mod <- glmmTMB(
-  sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`),
-  family = Gamma(link = "log"),
-  data = ablat |>
-    filter_out(stim == "base") |>
-    filter(group == "Blind")
+# Model testing for begging differences between sensory ablation groups and species, including interaction effects
+
+ablat_2x2 <- ablat |>
+  filter_out(stim == "base") |>
+  mutate(
+    olfaction = factor(
+      if_else(str_detect(group, "Anosmic"), "ablated", "intact"),
+      levels = c("intact", "ablated")
+    ),
+    vision = factor(
+      if_else(str_detect(group, "Blind"), "ablated", "intact"),
+      levels = c("intact", "ablated")
+    )
+  )
+
+
+recog_mod <- glmmTMB(
+  `beg time_sec` ~ stim * (olfaction + vision) + (1 | `animal ID`),
+  family = tweedie(link = "log"),
+  data = ablat_2x2
 )
 
-Blind_mod_emmeans <- emmeans(Blind_mod, list(pairwise ~ stim), adjust = "tukey")
-
-#Anosmic
-
-Anos_mod <- glmmTMB(
-  sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`),
-  family = Gamma(link = "log"),
-  data = ablat |>
-    filter_out(stim == "base") |>
-    filter(group == "Anosmic")
-)
-
-summary(Anos_mod)
-
-Anos_mod_emmeans <- emmeans(Anos_mod, list(pairwise ~ stim), adjust = "tukey")
-
-#Blind+anosmic
-Bl_anos_mod <- glmmTMB(
-  sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`),
-  family = Gamma(link = "log"),
-  data = ablat |>
-    filter_out(stim == "base") |>
-    filter(group == "Blind + Anosmic")
-)
-
-Bl_anos_mod_emmeans <- emmeans(
-  Bl_anos_mod,
-  list(pairwise ~ stim),
-  adjust = "tukey"
-)
-
-#Sham
-
-Sham_mod <- glmmTMB(
-  sqrt(`beg time_sec` + 1) ~ stim + (1 | `animal ID`),
-  family = Gamma(link = "log"),
-  data = ablat |>
-    filter_out(stim == "base") |>
-    filter(group == "Sham")
-)
-
-Sham_mod_emmeans <- emmeans(Sham_mod, list(pairwise ~ stim), adjust = "tukey")
-
-# All $`pairwise differences of stim` in one flextable
-bind_rows(
-  Blind_mod_emmeans$`pairwise differences of stim` |>
-    as_tibble() |>
-    mutate(group = "Blind"),
-  Anos_mod_emmeans$`pairwise differences of stim` |>
-    as_tibble() |>
-    mutate(group = "Anosmic"),
-  Bl_anos_mod_emmeans$`pairwise differences of stim` |>
-    as_tibble() |>
-    mutate(group = "Blind + Anosmic"),
-  Sham_mod_emmeans$`pairwise differences of stim` |>
-    as_tibble() |>
-    mutate(group = "Sham")
-) |>
-  rename(contrast = `1`) |>
+# Discrimination (var vs imi) within each ablation group, Holm-adjusted
+emmeans(recog_mod, ~ stim | olfaction * vision, type = "response") |>
+  contrast("revpairwise") |>
+  rbind(adjust = "holm") |>
+  as_tibble() |>
   flextable() |>
   colformat_double(digits = 2) |>
   set_caption(
@@ -251,48 +215,119 @@ pharm_behavior <- read_xlsx(
   sheet = "Behavior Data"
 )
 
-#Beg time
-beg_time_mod <- glmmTMB(
-  sqrt(`beg time` + 1) ~ group,
+# Begging frequency relative to movements: negative binomial GLM with number of movements as offset
+beg_num_mod <- glmmTMB(
+  `beg num` ~ group + offset(log(`move num` + 1)),
   data = pharm_behavior,
-  family = Gamma(link = "log")
+  family = nbinom2()
 )
 
-
-beg_time_emmeans <- emmeans(
-  beg_time_mod,
-  list(pairwise ~ group),
-  adjust = "tukey"
+# Omnibus likelihood-ratio test
+beg_num_null <- update(
+  beg_num_mod,
+  . ~ 1 + offset(log(`move num` + 1))
 )
 
-#Total activity
+# Each pharmacological challenge vs veh: LRT, Holm-adjusted
+lrt_beg_num_vs_veh <- lapply(c("bro", "rac", "skf", "sch"), function(g) {
+  d <- droplevels(dplyr::filter(pharm_behavior, group %in% c("veh", g)))
+  m1 <- update(beg_num_mod, data = d)
+  m0 <- update(beg_num_null, data = d)
+  lrt <- anova(m0, m1)
+  tibble(
+    contrast = paste(g, "- veh"),
+    chisq = lrt$Chisq[2],
+    p.value = lrt$`Pr(>Chisq)`[2]
+  )
+}) |>
+  bind_rows() |>
+  mutate(p.adj.holm = p.adjust(p.value, method = "holm"))
+
+lrt_beg_num_vs_veh
+
+
+# Begging time relative to total activity: Tweedie model (handles exact zeros) with total activity as offset
+pharm_behavior <- pharm_behavior |>
+  dplyr::mutate(group = relevel(factor(group), ref = "veh"))
+
+beg_rate_mod <- glmmTMB(
+  `beg time` ~ group + offset(log(`total activity (s)` + 1)),
+  data = pharm_behavior,
+  family = tweedie()
+)
+
+# Omnibus likelihood-ratio test
+beg_rate_null <- update(
+  beg_rate_mod,
+  . ~ 1 + offset(log(`total activity (s)` + 1))
+)
+
+# Each pharmacological challenge vs veh: LRT (robust to all-zero groups, unlike Wald), Holm-adjusted
+lrt_vs_veh <- lapply(c("bro", "rac", "skf", "sch"), function(g) {
+  d <- droplevels(dplyr::filter(pharm_behavior, group %in% c("veh", g)))
+  m1 <- update(beg_rate_mod, data = d)
+  m0 <- update(beg_rate_null, data = d)
+  lrt <- anova(m0, m1)
+  tibble(
+    contrast = paste(g, "- veh"),
+    chisq = lrt$Chisq[2],
+    p.value = lrt$`Pr(>Chisq)`[2]
+  )
+}) |>
+  bind_rows() |>
+  mutate(p.adj.holm = p.adjust(p.value, method = "holm"))
+
+lrt_vs_veh
+
+#Total activity: Tweedie model (handles exact zeros), no offset since total activity is the response
 total_activity_mod <- glmmTMB(
-  sqrt(`total activity (s)` + 1) ~ group,
-  data = pharm_behavior |>
-    filter_out(group == "d2"),
-  family = Gamma(link = "log")
+  `total activity (s)` ~ group,
+  data = pharm_behavior,
+  family = tweedie()
 )
 
-total_activity_emmeans <- emmeans(
-  total_activity_mod,
-  list(pairwise ~ group),
-  adjust = "tukey"
-)
+# Omnibus likelihood-ratio test
+total_activity_null <- update(total_activity_mod, . ~ 1)
+anova(total_activity_null, total_activity_mod)
 
-bind_rows(
-  beg_time_emmeans$`pairwise differences of group` |>
-    as_tibble() |>
-    mutate(behavior = "Begging Time"),
-  total_activity_emmeans$`pairwise differences of group` |>
-    as_tibble() |>
-    mutate(behavior = "Total Activity")
+# Each pharmacological challenge vs veh: LRT, Holm-adjusted
+lrt_activity_vs_veh <- lapply(c("bro", "rac", "skf", "sch"), function(g) {
+  d <- droplevels(dplyr::filter(pharm_behavior, group %in% c("veh", g)))
+  m1 <- update(total_activity_mod, data = d)
+  m0 <- update(total_activity_null, data = d)
+  lrt <- anova(m0, m1)
+  tibble(
+    contrast = paste(g, "- veh"),
+    chisq = lrt$Chisq[2],
+    p.value = lrt$`Pr(>Chisq)`[2]
+  )
+}) |>
+  bind_rows() |>
+  mutate(p.adj.holm = p.adjust(p.value, method = "holm"))
+
+
+lrt_activity_vs_veh
+
+
+list(
+  "begging number vs vehicle" = lrt_beg_num_vs_veh,
+  "begging time vs vehicle" = lrt_vs_veh,
+  "total activity vs vehicle" = lrt_activity_vs_veh
 ) |>
-  rename(contrast = `1`) |>
-  select(behavior, contrast, estimate, SE, df, z.ratio, p.value) |>
+  imap(\(tbl, title) {
+    sep <- tbl |>
+      slice(0) |>
+      mutate(contrast = character(0)) |>
+      add_row(contrast = title)
+    bind_rows(sep, tbl)
+  }) |>
+  bind_rows() |>
   flextable() |>
   colformat_double(digits = 2) |>
+  bold(i = ~ !is.na(contrast) & is.na(p.value), bold = TRUE) |>
+  merge_h(i = ~ !is.na(contrast) & is.na(p.value)) |>
   set_caption(
-    caption = "Pairwise comparisons of pharmacological treatments on begging time and total activity"
+    caption = "Pairwise comparisons of pharmacological treatments on begging number, begging time, and total activity"
   )
 ```
 

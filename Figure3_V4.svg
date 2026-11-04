@@ -27,9 +27,9 @@
      inkscape:pagecheckerboard="0"
      inkscape:deskcolor="#d1d1d1"
      inkscape:document-units="mm"
-     inkscape:zoom="0.28802012"
-     inkscape:cx="1286.3685"
-     inkscape:cy="1116.2415"
+     inkscape:zoom="0.19541706"
+     inkscape:cx="1292.1083"
+     inkscape:cy="775.26496"
      inkscape:window-width="1920"
      inkscape:window-height="1022"
      inkscape:window-x="1920"
@@ -7033,7 +7033,7 @@
          id="tspan22"
          style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:16.9333px;font-family:Arial;-inkscape-font-specification:Arial;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.352778;stroke-opacity:1"
          x="664.12054"
-         y="87.707451">**</tspan></text><path
+         y="87.707451">***</tspan></text><path
        style="fill:#000000;stroke:#000000;stroke-width:1;stroke-linecap:square;stroke-miterlimit:10;stroke-dasharray:none"
        d="m 184.99768,424.51031 h -37.512"
        id="path22" /><text
@@ -7059,7 +7059,7 @@
          id="tspan24"
          style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:16.9333px;font-family:Arial;-inkscape-font-specification:Arial;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.352778;stroke-opacity:1"
          x="382.96545"
-         y="428.69946">**</tspan></text><path
+         y="428.69946">*</tspan></text><path
        style="fill:#000000;stroke:#000000;stroke-width:1;stroke-linecap:square;stroke-miterlimit:10;stroke-dasharray:none"
        d="m 441.11452,441.44366 h -37.512"
        id="path24" /><text
@@ -7088,7 +7088,7 @@
          id="tspan26"
          style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:16.9333px;font-family:Arial;-inkscape-font-specification:Arial;fill:#000000;fill-opacity:1;stroke:none;stroke-width:0.352778;stroke-opacity:1"
          x="664.12054"
-         y="87.707451">**</tspan></text><image
+         y="87.707451" /></text><image
        width="146.0011"
        height="60.494484"
        preserveAspectRatio="none"
