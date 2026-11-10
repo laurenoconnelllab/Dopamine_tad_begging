@@ -977,12 +977,14 @@ ps6_MLR_mod <- glmmTMB(
   family = tweedie(link = "log")
 )
 
-
+# estimated marginal means (emmeans) for pairwise comparisons between groups
 ps6_MLR_mod_emmeans <- emmeans(
   ps6_MLR_mod,
   list(pairwise ~ Group),
   adjust = "tukey"
 )
+# back transform the estimate to the response scale with its confidence intervals
+pairs(ps6_MLR_mod_emmeans, type = "response") |> confint()
 ```
 
 # Figure 4D - boxplot of TH + in POA, rTP and cTP across injections
@@ -1053,7 +1055,7 @@ TH_POA_TP_inj |>
   facet_wrap(~Type)
 
 
-# Test for number of TH positive neurons in POA, rTP and cTP separately across injections using a glm.nb model to account for overdispersion in the data
+# Test for number of TH positive neurons in POA, rTP and cTP separately across injections using a glmmTMB model to account for overdispersion in the data
 
 long_TH_data <- TH_POA_TP_inj |>
   pivot_longer(
@@ -1076,6 +1078,11 @@ long_TH_data <- TH_POA_TP_inj |>
   ) |>
   select(`animal ID`, group_reg, Type, ncells, `Beg(sec)`, Activity)
 
+veh_vs_drug <- list(
+  "drug.MLR / veh.MLR" = c(-1, 1, 0, 0),
+  "drug.StrNAcc / veh.StrNAcc" = c(0, 0, -1, 1)
+)
+
 #POA
 
 TH_POA_mod <- glmmTMB(
@@ -1090,12 +1097,20 @@ TH_POA_mod_emmeans <- emmeans(
   adjust = "tukey"
 )
 
+contrast(
+  TH_POA_mod_emmeans[[1]],
+  method = veh_vs_drug,
+  adjust = "holm",
+  type = "response"
+) |>
+  confint()
+
 cld_TH_POA <- cld(TH_POA_mod_emmeans[[1]], alpha = 0.05, Letters = letters)
 
 
 #rTP
 TH_rTP_mod <- glmmTMB(
-  ncells + 1 ~ group_reg,
+  ncells ~ group_reg,
   family = tweedie(link = "log"),
   data = long_TH_data |> filter(Type == "nTH_rTP")
 )
@@ -1103,8 +1118,16 @@ TH_rTP_mod <- glmmTMB(
 TH_rTP_mod_emmeans <- emmeans(
   TH_rTP_mod,
   list(pairwise ~ group_reg),
-  adjust = "tukey"
+  adjust = "holm"
 )
+
+contrast(
+  TH_rTP_mod_emmeans[[1]],
+  method = veh_vs_drug,
+  adjust = "holm",
+  type = "response"
+) |>
+  confint()
 
 cld_TH_rTP <- cld(TH_rTP_mod_emmeans[[1]], alpha = 0.05, Letters = letters)
 
@@ -1121,6 +1144,14 @@ TH_cTP_mod_emmeans <- emmeans(
   list(pairwise ~ group_reg),
   adjust = "tukey"
 )
+
+contrast(
+  TH_cTP_mod_emmeans[[1]],
+  method = veh_vs_drug,
+  adjust = "holm",
+  type = "response"
+) |>
+  confint()
 
 cld_TH_cTP <- cld(TH_cTP_mod_emmeans[[1]], alpha = 0.05, Letters = letters)
 ```
@@ -1251,8 +1282,8 @@ activity_t_inj_mod_emmeans <- emmeans(
 contrast(
   activity_t_inj_mod_emmeans,
   list(
-    `drug / veh (MLR)` = c(-1, 1, 0, 0),
-    `drug / veh (StrNAcc)` = c(0, 0, -1, 1)
+    "drug.MLR / veh.MLR" = c(-1, 1, 0, 0),
+    "drug.StrNAcc / veh.StrNAcc" = c(0, 0, -1, 1)
   ),
   adjust = "holm"
 ) |>
