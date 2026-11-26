@@ -555,7 +555,7 @@ pharm_behavior <- read_xlsx(
 
 pharm_behavior <- pharm_behavior |>
   mutate(
-    `total activity (s)` = `swim time` + `wig time` + `beg time`
+    `total activity (s)` = `swim time` + `wig time`
   )
 
 pharm_behavior_summary <- pharm_behavior |>
@@ -682,37 +682,9 @@ lrt_vs_veh <- lapply(c("bro", "rac", "skf", "sch"), function(g) {
   mutate(p.adj.holm = p.adjust(p.value, method = "holm"))
 
 
-#Total activity: Tweedie model (handles exact zeros), no offset since total activity is the response
-total_activity_mod <- glmmTMB(
-  `total activity (s)` ~ group,
-  data = pharm_behavior,
-  family = tweedie()
-)
-
-summary(total_activity_mod)
-
-# Omnibus likelihood-ratio test
-total_activity_null <- update(total_activity_mod, . ~ 1)
-anova(total_activity_null, total_activity_mod)
-
-# Each pharmacological challenge vs veh: LRT, Holm-adjusted
-lrt_activity_vs_veh <- lapply(c("bro", "rac", "skf", "sch"), function(g) {
-  d <- droplevels(dplyr::filter(pharm_behavior, group %in% c("veh", g)))
-  m1 <- update(total_activity_mod, data = d)
-  m0 <- update(total_activity_null, data = d)
-  lrt <- anova(m0, m1)
-  tibble(
-    contrast = paste(g, "- veh"),
-    chisq = lrt$Chisq[2],
-    p.value = lrt$`Pr(>Chisq)`[2]
-  )
-}) |>
-  bind_rows() |>
-  mutate(p.adj.holm = p.adjust(p.value, method = "holm"))
-
-# Proximity, swimming and wiggling: Tweedie models (handle exact zeros), no offset
-# since only begging is expressed relative to total activity.
-# Each pharmacological challenge vs veh: LRT, Holm-adjusted.
+# Each pharmacological challenge vs veh: LRT, Holm-adjusted (used for total activity,
+# proximity, swimming and wiggling; Tweedie models handle exact zeros, no offset
+# since only begging is expressed relative to total activity).
 # If a pair has no zeros the Tweedie power goes to its boundary (p = 2, i.e. Gamma)
 # and the fit fails (NA logLik), so refit that pair with Gamma(log) instead
 lrt_behavior_vs_veh <- function(mod, null) {
@@ -737,6 +709,27 @@ lrt_behavior_vs_veh <- function(mod, null) {
     bind_rows() |>
     mutate(p.adj.holm = p.adjust(p.value, method = "holm"))
 }
+
+#Total activity: Tweedie model (handles exact zeros), no offset since total activity is the response
+total_activity_mod <- glmmTMB(
+  `total activity (s)` ~ group,
+  data = pharm_behavior,
+  family = tweedie()
+)
+
+summary(total_activity_mod)
+
+# Omnibus likelihood-ratio test
+total_activity_null <- update(total_activity_mod, . ~ 1)
+anova(total_activity_null, total_activity_mod)
+
+# Each pharmacological challenge vs veh: LRT, Holm-adjusted
+# (skf - veh has no zeros, so that pair falls back to Gamma(log))
+lrt_activity_vs_veh <- lrt_behavior_vs_veh(
+  total_activity_mod,
+  total_activity_null
+)
+
 
 #Proximity
 proximity_mod <- glmmTMB(
